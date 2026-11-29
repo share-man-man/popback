@@ -190,14 +190,44 @@ final class AppState {
         }
     }
 
-    /// Resets dismissible prompts, onboarding status, saved Clip Queue window
-    /// geometry, temporary image files, and in-memory caches. Leaves clipboard
-    /// history, pinboards, excluded apps, and user preferences untouched.
-    func resetPromptsAndCache() {
-        directPastePermission.resetLocalState()
-        ThumbnailImageCache.clear()
-        AppIconProvider.clear()
-        ClipMetadata.clear()
+    /// Resets the maintenance categories selected by the user in Settings > About.
+    /// - Parameter options: Set of `ResetOption` categories confirmed by the user.
+    func resetMaintenance(_ options: Set<ResetOption>) throws {
+        guard !options.isEmpty else { return }
+
+        /// Whether clipboard history or pinboards will be modified.
+        let touchesClips = options.contains(.clipboardHistory) || options.contains(.pinboards)
+        if touchesClips {
+            clipQueue.stop()
+            clipUndo.clear()
+            previewItem = nil
+            editingClipID = nil
+            searchState.reset()
+            selectedTab = .history
+        }
+
+        if let context = modelContainer?.mainContext {
+            try LocalStateReset.resetDatabase(options: options, in: context)
+        }
+
+        directPastePermission.resetLocalState(options: options)
+
+        if options.contains(.windowAndCache) {
+            ThumbnailImageCache.clear()
+            AppIconProvider.clear()
+            ClipMetadata.clear()
+        }
+
+        if options.contains(.preferences) {
+            cardColors.restoreDefaults()
+            KeyboardShortcuts.reset(.toggleHistoryPanel, .toggleClipQueue, .clearHistory)
+            NSApp.appearance = nil
+        }
+
+        if options.contains(.excludedApps) || touchesClips {
+            clipboardMonitor.loadExcludedApps()
+            clipboardMonitor.refreshLatestItems()
+        }
     }
 
     private func presentDirectPastePermissionAlert() {

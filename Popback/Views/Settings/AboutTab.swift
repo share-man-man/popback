@@ -1,4 +1,4 @@
-// Modified for Popback on 2026-11-28. SPDX-License-Identifier: GPL-3.0-only
+// Modified for Popback on 2026-11-29. SPDX-License-Identifier: GPL-3.0-only
 import AppKit
 import SwiftUI
 
@@ -6,7 +6,8 @@ import SwiftUI
 struct AboutTab: View {
     @Environment(AppState.self) private var appState
     @AppStorage(AppUpdateDefaults.autoCheckKey) private var automaticallyCheckForUpdates = false
-    @State private var didResetPromptsAndCache = false
+    @State private var showResetSheet = false
+    @State private var didResetSelectedItems = false
 
     private var updater: AppUpdater { appState.updater }
 
@@ -20,21 +21,6 @@ struct AboutTab: View {
 
     var body: some View {
         Form {
-            Section {
-                LabeledContent {
-                    Text("Version \(appVersion) (\(buildNumber))")
-                } label: {
-                    Text(verbatim: Bundle.main.appName)
-                    Text("A simple clipboard manager for macOS.")
-                }
-
-                Button("Show Welcome Tour…") {
-                    // The tour uses the current installation's store.
-                    guard let container = appState.modelContainer else { return }
-                    OnboardingWindowController.shared.show(appState: appState, modelContainer: container)
-                }
-            }
-
             Section("Updates") {
                 updateStatusRow
 
@@ -46,19 +32,41 @@ struct AboutTab: View {
                 }
             }
 
-            Section("Maintenance") {
+            Section("Help") {
                 LabeledContent {
-                    Button("Reset") {
-                        appState.resetPromptsAndCache()
-                        didResetPromptsAndCache = true
+                    Button("Show Welcome Tour…") {
+                        // The tour uses the current installation's store.
+                        guard let container = appState.modelContainer else { return }
+                        OnboardingWindowController.shared.show(appState: appState, modelContainer: container)
                     }
                 } label: {
-                    Text("Reset Prompts & Cache")
-                    Text("Shows dismissed tips again and clears temporary cache. History, pinboards, and settings are kept.")
-                    if didResetPromptsAndCache {
-                        Label("Prompts and cache were reset.", systemImage: "checkmark.circle.fill")
+                    Text("Welcome Tour")
+                    Text("Review shortcuts and essential settings.")
+                }
+            }
+
+            Section("Maintenance") {
+                LabeledContent {
+                    Button("Reset…") {
+                        showResetSheet = true
+                    }
+                } label: {
+                    Text("Reset App Data")
+                    Text("Choose which prompts, caches, settings, or saved data to reset.")
+                    if didResetSelectedItems {
+                        Label("Selected items were reset.", systemImage: "checkmark.circle.fill")
                             .foregroundStyle(.secondary)
                     }
+                }
+            }
+        }
+        .sheet(isPresented: $showResetSheet) {
+            MaintenanceResetSheet { selectedOptions in
+                do {
+                    try appState.resetMaintenance(selectedOptions)
+                    didResetSelectedItems = true
+                } catch {
+                    NSApp.presentError(error)
                 }
             }
         }
@@ -78,8 +86,8 @@ struct AboutTab: View {
     private var updateStatusLabel: some View {
         switch updater.state {
         case .idle:
-            Text("Software Update")
-            Text("Checks GitHub Releases and verifies SHA-256 before installing.")
+            Text(verbatim: Bundle.main.appName)
+            Text("Version \(appVersion) (\(buildNumber))")
 
         case .checking:
             Text("Checking for Updates…")

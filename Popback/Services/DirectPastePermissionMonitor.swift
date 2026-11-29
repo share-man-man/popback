@@ -124,13 +124,18 @@ final class DirectPastePermissionMonitor {
         setEnabled(false)
     }
 
-    /// Resets prompt flags, onboarding state, saved Clip Queue window geometry,
-    /// and temporary files via `LocalStateReset`.
+    /// Resets selected prompt flags, local defaults, and temporary files via `LocalStateReset`.
+    /// - Parameters:
+    ///   - options: Reset categories chosen by the user.
+    ///   - defaults: UserDefaults store to update.
+    ///   - tempDirectory: Directory containing transient image files.
     func resetLocalState(
+        options: Set<ResetOption> = ResetOption.defaultSelection,
         defaults: UserDefaults = .standard,
         tempDirectory: URL? = PasteService.tempDirectoryURL
     ) {
         LocalStateReset.reset(
+            options: options,
             guide: &guide,
             defaults: defaults,
             tempDirectory: tempDirectory

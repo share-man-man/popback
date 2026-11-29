@@ -45,6 +45,11 @@ final class ClipUndoStack {
 
     var canUndo: Bool { !records.isEmpty }
 
+    /// Discards all pending undo snapshots (used after bulk resets so deleted data cannot be restored).
+    func clear() {
+        records.removeAll()
+    }
+
     /// Deletes the clip from history together with its pinboard entries.
     func deleteClip(_ item: ClipboardItem, in context: ModelContext) {
         let itemID = item.id

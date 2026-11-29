@@ -55,8 +55,9 @@ enum SettingsPane: String, CaseIterable, Identifiable {
             return ["Toggle History Panel", "Start or End Clip Queue", "Clear All History", "Quick Look Preview", "First 8 Pinboards", "Copy Selection When Starting"]
         case .about:
             return [
-                "Show Welcome Tour…", "Updates", "Software Update", "Check for Updates…",
-                "Automatically check for updates", "Maintenance", "Reset Prompts & Cache"
+                "Updates", "Check for Updates…", "Automatically check for updates",
+                "Help", "Welcome Tour", "Show Welcome Tour…",
+                "Maintenance", "Reset App Data", "Reset Prompts & Cache"
             ]
         }
     }
