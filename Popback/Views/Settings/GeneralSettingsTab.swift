@@ -1,8 +1,6 @@
-// Modified for Popback on 2026-11-27. SPDX-License-Identifier: GPL-3.0-only
+// Modified for Popback on 2026-11-29. SPDX-License-Identifier: GPL-3.0-only
 import SwiftUI
 import SwiftData
-import ServiceManagement
-import UniformTypeIdentifiers
 
 @MainActor
 struct GeneralSettingsTab: View {
@@ -14,7 +12,6 @@ struct GeneralSettingsTab: View {
     @AppStorage(HistoryRetention.defaultsKey) private var retention: HistoryRetention = .defaultValue
     /// Short sounds on copy and paste.
     @AppStorage(SoundFeedback.defaultsKey) private var playsSounds = false
-    @State private var launchAtLogin: Bool = SMAppService.mainApp.status == .enabled
     @AppStorage(AppState.showsMenuBarIconDefaultsKey) private var showsMenuBarIcon = true
     @State private var showHiddenIconNotice = false
     @State private var pendingRetention: HistoryRetention?
@@ -24,23 +21,47 @@ struct GeneralSettingsTab: View {
     @State private var transferMessage: String?
     @State private var showTransferAlert = false
 
+    /// Binding bridged to the shared Launch at Login coordinator.
+    private var launchAtLoginBinding: Binding<Bool> {
+        Binding(
+            get: { appState.launchAtLogin.isEnabled },
+            set: { newValue in
+                appState.launchAtLogin.setEnabled(newValue)
+            }
+        )
+    }
+
     var body: some View {
         Form {
             Section {
                 Toggle("Play Sounds", isOn: $playsSounds)
 
-                Toggle("Launch at Login", isOn: $launchAtLogin)
-                    .onChange(of: launchAtLogin) { _, newValue in
-                        do {
-                            if newValue {
-                                try SMAppService.mainApp.register()
-                            } else {
-                                try SMAppService.mainApp.unregister()
-                            }
-                        } catch {
-                            launchAtLogin = !newValue
+                Toggle("Launch at Login", isOn: launchAtLoginBinding)
+
+                if appState.launchAtLogin.status == .requiresApproval {
+                    LabeledContent {
+                        Button("Open Login Items…") {
+                            appState.launchAtLogin.openSystemSettings()
                         }
+                    } label: {
+                        Label("Allow Popback in Login Items to finish enabling Launch at Login.", systemImage: "exclamationmark.triangle.fill")
+                            .foregroundStyle(.orange)
                     }
+                } else if let error = appState.launchAtLogin.lastError {
+                    LabeledContent {
+                        Button("Open Login Items…") {
+                            appState.launchAtLogin.openSystemSettings()
+                        }
+                    } label: {
+                        Label(
+                            error == .enableFailed
+                                ? "Could not enable Launch at Login. You can also manage it in System Settings > Login Items."
+                                : "Could not disable Launch at Login. You can also manage it in System Settings > Login Items.",
+                            systemImage: "exclamationmark.triangle.fill"
+                        )
+                        .foregroundStyle(.orange)
+                    }
+                }
 
                 // #25. Opening the app again (AppDelegate) and ⌘, or the … menu
                 // in the panel lead back here while the icon is hidden.
@@ -123,6 +144,9 @@ struct GeneralSettingsTab: View {
         } message: { message in
             Text(message)
         }
+        .onAppear {
+            appState.launchAtLogin.refresh()
+        }
     }
 
     // MARK: - History
@@ -177,45 +201,20 @@ struct GeneralSettingsTab: View {
 
     /// Exports the current library as a JSON backup.
     private func exportHistory() {
-        NSApp.activate(ignoringOtherApps: true)
-        /// Destination for the JSON document.
-        let panel = NSSavePanel()
-        panel.allowedContentTypes = [.json]
-        panel.nameFieldStringValue = "popback-backup.json"
-        panel.title = String(localized: "Export Popback Backup")
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        do {
-            /// The serialized contents of the library.
-            let data = try TransferService.exportDocument(context: modelContext)
-            try data.write(to: url, options: .atomic)
-            transferMessage = String(localized: "Backup exported successfully.")
-        } catch {
-            transferMessage = String(localized: "Export failed: \(error.localizedDescription)")
-        }
+        guard let message = BackupTransferPresenter.exportBackup(modelContext: modelContext) else { return }
+        transferMessage = message
         showTransferAlert = true
     }
 
     /// Merges the selected JSON backup into this library.
     private func importHistory() {
-        NSApp.activate(ignoringOtherApps: true)
-        /// The backup document to import.
-        let panel = NSOpenPanel()
-        panel.allowedContentTypes = [.json]
-        panel.allowsMultipleSelection = false
-        panel.canChooseDirectories = false
-        panel.title = String(localized: "Import Popback Backup")
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        do {
-            /// Bytes read from the selected backup.
-            let data = try Data(contentsOf: url)
-            /// Item counts to display after merging.
-            let summary = try TransferService.importDocument(data, context: modelContext)
-            appState.clipboardMonitor.loadExcludedApps()
-            appState.clipboardMonitor.refreshLatestItems()
-            transferMessage = summary.localizedMessage
-        } catch {
-            transferMessage = String(localized: "Import failed: \(error.localizedDescription)")
+        guard let message = BackupTransferPresenter.importBackup(
+            modelContext: modelContext,
+            clipboardMonitor: appState.clipboardMonitor
+        ) else {
+            return
         }
+        transferMessage = message
         showTransferAlert = true
     }
 }

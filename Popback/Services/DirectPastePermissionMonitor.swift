@@ -109,10 +109,19 @@ final class DirectPastePermissionMonitor {
         guide.dismissPanelBanner()
     }
 
+    /// Turns "Paste into the Active App" on or off, requesting Accessibility permission when needed.
+    /// - Parameter enabled: Desired direct-paste state.
+    func setEnabled(_ enabled: Bool) {
+        DirectPaste.setEnabled(enabled)
+        if enabled, !DirectPaste.hasPermission {
+            DirectPaste.requestPermission()
+        }
+        refresh(force: true)
+    }
+
     /// Turns off "Paste into the Active App" and clears any warning state.
     func disableDirectPaste() {
-        DirectPaste.setEnabled(false)
-        refresh(force: true)
+        setEnabled(false)
     }
 
     /// Resets prompt flags, onboarding state, saved Clip Queue window geometry,

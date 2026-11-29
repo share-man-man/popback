@@ -98,6 +98,7 @@ targets:
       - path: Popback/Utilities/Logger+Popback.swift
       - path: Popback/Services/StoreManager.swift
       - path: Popback/Services/TransferService.swift
+      - path: Popback/Services/LaunchAtLoginService.swift
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: io.github.share-man-man.popback.tests

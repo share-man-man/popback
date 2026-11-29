@@ -1,11 +1,20 @@
-// Modified for Popback on 2026-11-28. SPDX-License-Identifier: GPL-3.0-only
+// Modified for Popback on 2026-11-29. SPDX-License-Identifier: GPL-3.0-only
 import SwiftUI
 
 @MainActor
 struct PastingSettingsTab: View {
     @Environment(AppState.self) private var appState
     @AppStorage(PasteService.alwaysPlainTextDefaultsKey) private var alwaysPastePlainText: Bool = false
-    @AppStorage(DirectPaste.enabledDefaultsKey) private var pasteIntoActiveApp: Bool = false
+
+    /// Binding bridged to the shared Direct Paste permission monitor.
+    private var pasteIntoActiveAppBinding: Binding<Bool> {
+        Binding(
+            get: { appState.directPastePermission.isEnabled },
+            set: { isOn in
+                appState.directPastePermission.setEnabled(isOn)
+            }
+        )
+    }
 
     var body: some View {
         Form {
@@ -17,18 +26,12 @@ struct PastingSettingsTab: View {
                         + Text("Hold \u{21e7} while pasting to switch for a single paste.")
                 }
 
-                Toggle(isOn: $pasteIntoActiveApp) {
+                Toggle(isOn: pasteIntoActiveAppBinding) {
                     Text("Paste into the Active App")
                     Text("Clicking a clip or pressing Return pastes it where you were typing. When off, the clip is only copied.")
                 }
-                .onChange(of: pasteIntoActiveApp) { _, isOn in
-                    if isOn, !DirectPaste.hasPermission {
-                        DirectPaste.requestPermission()
-                    }
-                    appState.directPastePermission.refresh(force: true)
-                }
 
-                if pasteIntoActiveApp, !appState.directPastePermission.hasPermission {
+                if appState.directPastePermission.needsAttention {
                     LabeledContent {
                         Button("Open Accessibility Settings\u{2026}") {
                             DirectPaste.openAccessibilitySettingsWithPrompt()

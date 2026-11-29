@@ -27,6 +27,8 @@ final class AppState {
     @ObservationIgnored private var isStartingClipQueue = false
     let clipUndo = ClipUndoStack()
     let directPastePermission = DirectPastePermissionMonitor()
+    /// Shared Launch at Login coordinator for Onboarding and Settings.
+    let launchAtLogin = LaunchAtLoginService()
     let updater = AppUpdater()
 
     var selectedTab: PanelTab = .history
@@ -84,6 +86,7 @@ final class AppState {
         }
         setupHotkey()
         directPastePermission.start()
+        launchAtLogin.start()
 
         // Render the panel once off screen so the first hotkey press is instant.
         Task { @MainActor [weak self] in
