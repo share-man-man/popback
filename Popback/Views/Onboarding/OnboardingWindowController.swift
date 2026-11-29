@@ -31,6 +31,7 @@ final class OnboardingWindowController: NSObject, NSWindowDelegate {
         }
         .environment(appState)
         .modelContainer(modelContainer)
+        .tint(DesignTokens.Brand.adaptiveAccent)
 
         let hosting = NSHostingController(rootView: rootView)
         let newWindow = NSWindow(contentViewController: hosting)
@@ -43,7 +44,7 @@ final class OnboardingWindowController: NSObject, NSWindowDelegate {
         // KeyboardShortcuts recorder (non-opaque NSSearchField) get swallowed as
         // window drags and the field never receives focus.
         newWindow.isReleasedWhenClosed = false
-        newWindow.setContentSize(NSSize(width: 560, height: 720))
+        newWindow.setContentSize(DesignTokens.Onboarding.windowSize)
         newWindow.delegate = self
         newWindow.center()
 

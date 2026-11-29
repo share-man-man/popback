@@ -22,7 +22,7 @@ Press <kbd>⇧</kbd> <kbd>⌘</kbd> <kbd>V</kbd> to find text, images, links, co
 
 ## Clip Queue
 
-Choose **Start Clip Queue** from the menu bar, then copy a few items. In the destination app, press <kbd>⌘</kbd> <kbd>V</kbd> once per item to paste them in order.
+Press <kbd>⌃</kbd> <kbd>⌘</kbd> <kbd>C</kbd> (or choose **Start Clip Queue** from the menu bar), then copy a few items. In the destination app, press <kbd>⌘</kbd> <kbd>V</kbd> once per item to paste them in order.
 
 <img src="docs/images/clip-queue.png" width="320" alt="Clip Queue with four items and the release checklist next to paste">
 

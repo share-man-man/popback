@@ -1,39 +1,52 @@
+// Modified for Popback on 2026-11-29. SPDX-License-Identifier: GPL-3.0-only
 import SwiftUI
 import AppKit
 
-/// A small recorder control for the panel-local Quick Look key.
+/// A compact recorder control for the panel-local Quick Look key.
 /// Click to record, press any key to assign it, Escape to cancel.
 struct LocalKeyRecorderView: View {
+    /// Optional callback invoked whenever the recording state starts or ends.
+    var onRecordingChange: ((Bool) -> Void)? = nil
+
+    @Environment(\.colorScheme) private var colorScheme
     @State private var isRecording = false
     @State private var currentKeyCode: UInt16 = QuickLookKeySetting.keyCode
     @State private var eventMonitor: Any?
 
+    /// Corner radius aligned with macOS shortcut recorder controls.
+    private let cornerRadius: CGFloat = 6
+
     var body: some View {
         Button(action: toggleRecording) {
             Text(isRecording ? String(localized: "Press a key…") : QuickLookKeySetting.displayName(for: currentKeyCode))
-                .font(.system(size: 12, weight: isRecording ? .regular : .semibold))
+                .font(.system(size: 12, weight: isRecording ? .regular : .medium))
                 .foregroundStyle(isRecording ? Color.secondary : Color.primary)
-                .frame(minWidth: 52)
+                .frame(minWidth: 64, minHeight: 22)
                 .padding(.horizontal, 10)
-                .padding(.vertical, 5)
                 .background(
-                    RoundedRectangle(cornerRadius: 7)
+                    RoundedRectangle(cornerRadius: cornerRadius)
                         .fill(Color(nsColor: .controlBackgroundColor))
-                        .shadow(color: .black.opacity(0.08), radius: 1, y: 1)
+                        .shadow(color: .black.opacity(0.06), radius: 1, y: 0.5)
                 )
                 .overlay(
-                    RoundedRectangle(cornerRadius: 7)
+                    RoundedRectangle(cornerRadius: cornerRadius)
                         .strokeBorder(
-                            isRecording ? Color.accentColor : Color.primary.opacity(0.15),
+                            isRecording ? DesignTokens.Brand.accent(for: colorScheme) : Color.primary.opacity(0.16),
                             lineWidth: isRecording ? 1.5 : 1
                         )
                 )
         }
         .buttonStyle(.plain)
         .help("Click, then press a key to use for Quick Look preview")
-        .onDisappear { stopRecording() }
+        .onAppear {
+            currentKeyCode = QuickLookKeySetting.keyCode
+        }
+        .onDisappear {
+            stopRecording()
+        }
     }
 
+    /// Toggles keyboard capture on or off when the button is clicked.
     private func toggleRecording() {
         if isRecording {
             stopRecording()
@@ -42,12 +55,16 @@ struct LocalKeyRecorderView: View {
         }
     }
 
+    /// Installs a local key-down monitor to capture a single non-reserved key.
     private func startRecording() {
         isRecording = true
+        onRecordingChange?(true)
         eventMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+            /// Virtual key code from the incoming AppKit key event.
             let keyCode = event.keyCode
             MainActor.assumeIsolated {
-                if keyCode == 53 { // Escape cancels recording
+                // Escape cancels recording without changing the saved key.
+                if keyCode == 53 {
                     stopRecording()
                     return
                 }
@@ -60,12 +77,16 @@ struct LocalKeyRecorderView: View {
                 currentKeyCode = keyCode
                 stopRecording()
             }
-            return nil // consume while recording
+            return nil
         }
     }
 
+    /// Ends keyboard capture and removes the temporary local event monitor.
     private func stopRecording() {
-        isRecording = false
+        if isRecording {
+            isRecording = false
+            onRecordingChange?(false)
+        }
         if let monitor = eventMonitor {
             NSEvent.removeMonitor(monitor)
             eventMonitor = nil
