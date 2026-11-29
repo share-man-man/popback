@@ -1,7 +1,14 @@
-// Modified for Popback on 2026-11-28. SPDX-License-Identifier: GPL-3.0-only
+// Modified for Popback on 2026-11-29. SPDX-License-Identifier: GPL-3.0-only
 import XCTest
 
 final class DirectPastePermissionGuideTests: XCTestCase {
+    func testSetupStateCoversDisabledNeedsPermissionAndReady() {
+        XCTAssertEqual(DirectPasteSetupState(isEnabled: false, hasPermission: false), .disabled)
+        XCTAssertEqual(DirectPasteSetupState(isEnabled: false, hasPermission: true), .disabled)
+        XCTAssertEqual(DirectPasteSetupState(isEnabled: true, hasPermission: false), .needsPermission)
+        XCTAssertEqual(DirectPasteSetupState(isEnabled: true, hasPermission: true), .ready)
+    }
+
     func testNoGuidanceWhenDisabledOrGranted() {
         var guide = DirectPastePermissionGuide()
 

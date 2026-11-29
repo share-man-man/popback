@@ -1,4 +1,24 @@
-// Modified for Popback on 2026-11-28. SPDX-License-Identifier: GPL-3.0-only
+// Modified for Popback on 2026-11-29. SPDX-License-Identifier: GPL-3.0-only
+
+/// Combined state of the "Paste into the Active App" toggle and live Accessibility grant.
+enum DirectPasteSetupState: Equatable, Sendable {
+    /// Direct Paste is turned off; clips are only copied.
+    case disabled
+    /// Direct Paste is turned on, but Accessibility permission has not been granted.
+    case needsPermission
+    /// Direct Paste is turned on and Accessibility permission is granted.
+    case ready
+
+    init(isEnabled: Bool, hasPermission: Bool) {
+        if !isEnabled {
+            self = .disabled
+        } else if hasPermission {
+            self = .ready
+        } else {
+            self = .needsPermission
+        }
+    }
+}
 
 /// Tracks when to surface Accessibility permission guidance for Direct Paste.
 ///

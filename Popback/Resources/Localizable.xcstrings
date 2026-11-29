@@ -926,7 +926,6 @@
       }
     },
     "Accessibility permission is off, so clips are only copied.": {
-      "extractionState": "stale",
       "localizations": {
         "de": {
           "stringUnit": {
@@ -986,6 +985,70 @@
           "stringUnit": {
             "state": "translated",
             "value": "輔助使用權限未開啟，因此僅拷貝。"
+          }
+        }
+      }
+    },
+    "Accessibility permission is on. Clicking a clip will paste it automatically.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Bedienungshilfen-Berechtigung ist aktiv. Ein Klick auf einen Clip setzt ihn automatisch ein."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El permiso de accesibilidad está activado. Al hacer clic en un clip se pegará automáticamente."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "L’autorisation d’accessibilité est activée. Cliquer sur un élément le collera automatiquement."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Il permesso di accessibilità è attivo. Cliccando un clip verrà incollato automaticamente."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "アクセシビリティ権限が有効です。クリップをクリックすると自動でペーストされます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "손쉬운 사용 권한이 켜져 있습니다. 클립을 클릭하면 자동으로 붙여넣습니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A permissão de acessibilidade está ativada. Clicar em um clipe o colará automaticamente."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Разрешение универсального доступа включено. Нажатие на клип автоматически вставит его."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "辅助功能权限已开启，点按剪贴内容即可自动粘贴。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "輔助使用權限已開啟，點按剪貼項目即可自動貼上。"
           }
         }
       }
@@ -1251,7 +1314,6 @@
       }
     },
     "After the panel closes, Popback presses ⌘V for you. This needs Accessibility permission, which is used for nothing else.": {
-      "extractionState": "stale",
       "localizations": {
         "de": {
           "stringUnit": {
@@ -4417,6 +4479,70 @@
           "stringUnit": {
             "state": "translated",
             "value": "直接貼上需要輔助使用權限⋯"
+          }
+        }
+      }
+    },
+    "Direct paste is ready": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Direktes Einsetzen ist bereit"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El pegado directo está listo"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le collage direct est prêt"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Incolla diretto è pronto"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "直接ペーストの準備ができました"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "바로 붙여넣기가 준비되었습니다"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A colagem direta está pronta"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Прямая вставка готова"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "直接粘贴已就绪"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "直接貼上已就緒"
           }
         }
       }
@@ -9923,7 +10049,6 @@
       }
     },
     "Open Accessibility Settings…": {
-      "extractionState": "stale",
       "localizations": {
         "de": {
           "stringUnit": {
@@ -10243,6 +10368,71 @@
           "stringUnit": {
             "state": "translated",
             "value": "選用。佇列開啟時，拷貝的內容都會加入佇列，每按一次 ⌘V 就會依序貼上下一項。"
+          }
+        }
+      }
+    },
+    "Optional. You can change this anytime in Settings.": {
+      "extractionState": "stale",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Optional. Du kannst dies jederzeit in den Einstellungen ändern."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Opcional. Puedes cambiar esto en cualquier momento en Ajustes."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Facultatif. Vous pouvez modifier ce réglage à tout moment dans les réglages."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Facoltativo. Puoi cambiarlo in qualsiasi momento nelle Impostazioni."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "任意設定です。設定からいつでも変更できます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "선택 사항이며, 설정에서 언제든지 변경할 수 있습니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Opcional. Você pode alterar isso a qualquer momento nos Ajustes."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Необязательно. Это можно изменить в любое время в настройках."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "可选，随时可在设置中更改。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "選用，隨時可在設定中更改。"
           }
         }
       }

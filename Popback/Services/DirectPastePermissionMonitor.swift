@@ -21,6 +21,11 @@ final class DirectPastePermissionMonitor {
         isEnabled && hasPermission
     }
 
+    /// Combined Direct Paste setting and Accessibility grant state for setup UI.
+    var setupState: DirectPasteSetupState {
+        DirectPasteSetupState(isEnabled: isEnabled, hasPermission: hasPermission)
+    }
+
     /// Whether Direct Paste is enabled while Accessibility permission is off.
     var needsAttention: Bool {
         guide.needsAttention(isEnabled: isEnabled, hasPermission: hasPermission)

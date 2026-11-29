@@ -1,4 +1,4 @@
-// Modified for Popback on 2026-11-27. SPDX-License-Identifier: GPL-3.0-only
+// Modified for Popback on 2026-11-29. SPDX-License-Identifier: GPL-3.0-only
 import SwiftUI
 import SwiftData
 import KeyboardShortcuts
@@ -9,13 +9,29 @@ extension Notification.Name {
     static let popbackShortcutDidChange = Self("KeyboardShortcuts_shortcutByNameDidChange")
 }
 
+private enum OnboardingStep: Int, CaseIterable {
+    case welcome
+    case shortcuts
+    case directPaste
+    case ready
+
+    var next: Self? {
+        Self(rawValue: rawValue + 1)
+    }
+
+    var previous: Self? {
+        Self(rawValue: rawValue - 1)
+    }
+}
+
 struct OnboardingView: View {
     let onFinish: () -> Void
 
     @Environment(AppState.self) private var appState
     @Environment(\.modelContext) private var modelContext
     @Environment(\.colorScheme) private var colorScheme
-    @State private var step = 0
+    @AppStorage(DirectPaste.enabledDefaultsKey) private var pasteIntoActiveApp = false
+    @State private var step: OnboardingStep = .welcome
     @State private var panelShortcutRefresh = 0
     @State private var transferMessage = ""
     @State private var showTransferAlert = false
@@ -29,6 +45,26 @@ struct OnboardingView: View {
     /// Rose accent from the app icon's left card, used on decorative preview tags.
     private let secondaryAccent = Color(red: 0.882, green: 0.114, blue: 0.282)
 
+    private var directPasteSetupState: DirectPasteSetupState {
+        DirectPasteSetupState(
+            isEnabled: pasteIntoActiveApp,
+            hasPermission: appState.directPastePermission.hasPermission
+        )
+    }
+
+    private var pasteIntoActiveAppBinding: Binding<Bool> {
+        Binding(
+            get: { pasteIntoActiveApp },
+            set: { isOn in
+                pasteIntoActiveApp = isOn
+                if isOn, !DirectPaste.hasPermission {
+                    DirectPaste.requestPermission()
+                }
+                appState.directPastePermission.refresh(force: true)
+            }
+        )
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             hero
@@ -37,6 +73,14 @@ struct OnboardingView: View {
         }
         .frame(width: 560, height: 720)
         .background(Color(nsColor: .windowBackgroundColor))
+        .onAppear {
+            appState.directPastePermission.refresh()
+        }
+        .onChange(of: step) { _, newStep in
+            if newStep == .directPaste {
+                appState.directPastePermission.refresh()
+            }
+        }
         .onReceive(NotificationCenter.default.publisher(for: .popbackShortcutDidChange)) { _ in
             panelShortcutRefresh += 1
         }
@@ -53,19 +97,21 @@ struct OnboardingView: View {
         ZStack {
             heroBackground
             switch step {
-            case 0:
+            case .welcome:
                 ZStack {
                     decorativeCards
                     appIcon(size: 108)
                 }
                 .transition(.opacity)
-            case 1:
+            case .shortcuts:
                 appIcon(size: 84).transition(.opacity)
-            default:
+            case .directPaste:
+                directPasteBadge.transition(.opacity)
+            case .ready:
                 doneBadge.transition(.opacity)
             }
         }
-        .frame(height: step == 0 ? 240 : 190)
+        .frame(height: step == .welcome ? 240 : 190)
         .frame(maxWidth: .infinity)
         .clipped()
         .overlay(alignment: .bottom) {
@@ -102,6 +148,56 @@ struct OnboardingView: View {
             .interpolation(.high)
             .frame(width: size, height: size)
             .shadow(color: accent.opacity(0.35), radius: 16, y: 10)
+    }
+
+    private var directPasteBadge: some View {
+        ZStack(alignment: .bottomTrailing) {
+            ZStack {
+                Circle()
+                    .fill(LinearGradient(
+                        colors: [accentHighlight, accent],
+                        startPoint: .top, endPoint: .bottom
+                    ))
+                    .frame(width: 72, height: 72)
+                    .shadow(color: accent.opacity(0.4), radius: 14, y: 8)
+                Image(systemName: "doc.on.clipboard")
+                    .font(.system(size: 28, weight: .semibold))
+                    .foregroundStyle(.white)
+            }
+
+            if directPasteSetupState == .ready {
+                Circle()
+                    .fill(Color(nsColor: .systemGreen))
+                    .frame(width: 24, height: 24)
+                    .overlay(
+                        Image(systemName: "checkmark")
+                            .font(.system(size: 11, weight: .bold))
+                            .foregroundStyle(.white)
+                    )
+                    .overlay(
+                        Circle()
+                            .strokeBorder(Color(nsColor: .windowBackgroundColor), lineWidth: 2)
+                    )
+                    .offset(x: 3, y: 3)
+                    .transition(.scale.combined(with: .opacity))
+            } else if directPasteSetupState == .needsPermission {
+                Circle()
+                    .fill(Color.orange)
+                    .frame(width: 24, height: 24)
+                    .overlay(
+                        Image(systemName: "exclamationmark")
+                            .font(.system(size: 11, weight: .bold))
+                            .foregroundStyle(.white)
+                    )
+                    .overlay(
+                        Circle()
+                            .strokeBorder(Color(nsColor: .windowBackgroundColor), lineWidth: 2)
+                    )
+                    .offset(x: 3, y: 3)
+                    .transition(.scale.combined(with: .opacity))
+            }
+        }
+        .animation(.easeInOut(duration: 0.2), value: directPasteSetupState)
     }
 
     private var doneBadge: some View {
@@ -179,9 +275,10 @@ struct OnboardingView: View {
     private var content: some View {
         ZStack {
             switch step {
-            case 0: welcomeStep.transition(stepTransition)
-            case 1: shortcutStep.transition(stepTransition)
-            default: readyStep.transition(stepTransition)
+            case .welcome: welcomeStep.transition(stepTransition)
+            case .shortcuts: shortcutStep.transition(stepTransition)
+            case .directPaste: directPasteStep.transition(stepTransition)
+            case .ready: readyStep.transition(stepTransition)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
@@ -374,7 +471,144 @@ struct OnboardingView: View {
         )
     }
 
-    // MARK: - Step 3: Ready
+    // MARK: - Step 3: Direct Paste
+
+    private var directPasteStep: some View {
+        VStack(spacing: 0) {
+            Text("Paste into the Active App")
+                .font(.system(size: 27, weight: .bold))
+                .padding(.top, 24)
+            Text("Clicking a clip or pressing Return pastes it where you were typing. When off, the clip is only copied.")
+                .font(.system(size: 13.5))
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+                .lineSpacing(3)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.top, 9)
+
+            VStack(spacing: 12) {
+                shortcutRow(
+                    title: "Paste into the Active App",
+                    detail: "Optional. You can change this anytime in Settings."
+                ) {
+                    Toggle("", isOn: pasteIntoActiveAppBinding)
+                        .labelsHidden()
+                        .toggleStyle(.switch)
+                        .accessibilityLabel(Text("Paste into the Active App"))
+                }
+
+                directPasteStatusCard
+            }
+            .padding(.top, 24)
+
+            if directPasteSetupState == .needsPermission {
+                Text("After the panel closes, Popback presses \u{2318}V for you. This needs Accessibility permission, which is used for nothing else.")
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                    .lineSpacing(2)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.top, 14)
+                    .transition(.opacity)
+            }
+        }
+        .padding(.horizontal, 44)
+        .animation(.easeInOut(duration: 0.2), value: directPasteSetupState)
+    }
+
+    @ViewBuilder
+    private var directPasteStatusCard: some View {
+        switch directPasteSetupState {
+        case .disabled:
+            hintRow(symbol: "lock.shield") {
+                Text("After the panel closes, Popback presses \u{2318}V for you. This needs Accessibility permission, which is used for nothing else.")
+            } action: { EmptyView() }
+
+        case .needsPermission:
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(alignment: .top, spacing: 13) {
+                    RoundedRectangle(cornerRadius: 9)
+                        .fill(Color.orange.opacity(colorScheme == .dark ? 0.20 : 0.12))
+                        .frame(width: 34, height: 34)
+                        .overlay(
+                            Image(systemName: "exclamationmark.triangle.fill")
+                                .font(.system(size: 15, weight: .medium))
+                                .foregroundStyle(.orange)
+                        )
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("Accessibility permission is off, so clips are only copied.")
+                            .font(.system(size: 12.5, weight: .semibold))
+                            .foregroundStyle(.primary)
+                        Text("If \(Bundle.main.appName) isn't in the list, add it with the + button.")
+                            .font(.system(size: 11.5))
+                            .foregroundStyle(.secondary)
+                    }
+                    .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 0)
+                }
+
+                Button {
+                    DirectPaste.openAccessibilitySettingsWithPrompt()
+                } label: {
+                    Text("Open Accessibility Settings\u{2026}")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(.orange)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 6)
+                        .background(
+                            RoundedRectangle(cornerRadius: 7)
+                                .fill(Color.orange.opacity(colorScheme == .dark ? 0.22 : 0.14))
+                        )
+                }
+                .buttonStyle(.plain)
+                .padding(.leading, 47)
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 13)
+            .background(
+                RoundedRectangle(cornerRadius: 10)
+                    .fill(Color.orange.opacity(colorScheme == .dark ? 0.10 : 0.06))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 10)
+                    .strokeBorder(Color.orange.opacity(colorScheme == .dark ? 0.28 : 0.22))
+            )
+
+        case .ready:
+            HStack(spacing: 13) {
+                RoundedRectangle(cornerRadius: 9)
+                    .fill(Color(nsColor: .systemGreen).opacity(colorScheme == .dark ? 0.20 : 0.12))
+                    .frame(width: 34, height: 34)
+                    .overlay(
+                        Image(systemName: "checkmark.circle.fill")
+                            .font(.system(size: 16, weight: .medium))
+                            .foregroundStyle(Color(nsColor: .systemGreen))
+                    )
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Direct paste is ready")
+                        .font(.system(size: 12.5, weight: .semibold))
+                        .foregroundStyle(.primary)
+                    Text("Accessibility permission is on. Clicking a clip will paste it automatically.")
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(.secondary)
+                }
+                .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 13)
+            .background(
+                RoundedRectangle(cornerRadius: 10)
+                    .fill(Color(nsColor: .systemGreen).opacity(colorScheme == .dark ? 0.10 : 0.06))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 10)
+                    .strokeBorder(Color(nsColor: .systemGreen).opacity(colorScheme == .dark ? 0.28 : 0.22))
+            )
+        }
+    }
+
+    // MARK: - Step 4: Ready
 
     private var readyStep: some View {
         VStack(spacing: 0) {
@@ -501,14 +735,14 @@ struct OnboardingView: View {
     private var footer: some View {
         VStack(spacing: 14) {
             HStack(spacing: 7) {
-                ForEach(0..<3, id: \.self) { index in
+                ForEach(OnboardingStep.allCases, id: \.self) { item in
                     Circle()
-                        .fill(index == step ? accent : Color.primary.opacity(0.14))
+                        .fill(item == step ? accent : Color.primary.opacity(0.14))
                         .frame(width: 7, height: 7)
                 }
             }
             Button(action: advance) {
-                (step == 2 ? Text("Start Using Popback") : Text("Continue"))
+                (step == .ready ? Text("Start Using Popback") : Text("Continue"))
                     .font(.system(size: 14.5, weight: .semibold))
                     .foregroundStyle(.white)
                     .frame(maxWidth: .infinity)
@@ -526,21 +760,23 @@ struct OnboardingView: View {
             .keyboardShortcut(.defaultAction)
 
             Button("Back") {
-                withAnimation { step -= 1 }
+                if let previous = step.previous {
+                    withAnimation { step = previous }
+                }
             }
             .buttonStyle(.plain)
             .font(.system(size: 12.5, weight: .medium))
             .foregroundStyle(.secondary)
-            .opacity(step > 0 ? 1 : 0)
-            .disabled(step == 0)
+            .opacity(step != .welcome ? 1 : 0)
+            .disabled(step == .welcome)
         }
         .padding(.horizontal, 44)
         .padding(.bottom, 20)
     }
 
     private func advance() {
-        if step < 2 {
-            withAnimation { step += 1 }
+        if let next = step.next {
+            withAnimation { step = next }
         } else {
             onFinish()
         }
