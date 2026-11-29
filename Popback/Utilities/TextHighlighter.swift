@@ -4,7 +4,7 @@ enum TextHighlighter {
     static func highlight(
         _ text: String,
         query: String,
-        backgroundColor: Color = .accentColor.opacity(0.3)
+        backgroundColor: Color = DesignTokens.Brand.adaptiveAccent.opacity(0.3)
     ) -> AttributedString {
         var attributed = AttributedString(text)
         guard !query.isEmpty else { return attributed }

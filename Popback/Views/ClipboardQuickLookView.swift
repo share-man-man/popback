@@ -209,8 +209,8 @@ struct ClipboardQuickLookView: View {
                 }
                 .padding(.horizontal, 12)
                 .frame(height: 28)
-                .background(Color.accentColor.opacity(0.13))
-                .foregroundStyle(Color.accentColor)
+                .background(DesignTokens.Brand.darkModeAccent.opacity(0.16))
+                .foregroundStyle(DesignTokens.Brand.darkModeAccent)
                 .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
             }
             .buttonStyle(.plain)
@@ -319,7 +319,7 @@ struct ClipboardQuickLookView: View {
                 .font(.system(size: 12, weight: .semibold))
                 .padding(.horizontal, 14)
                 .frame(height: 28)
-                .background(Color.accentColor.opacity(canSave ? 0.9 : 0.25))
+                .background(DesignTokens.Brand.darkModeAccent.opacity(canSave ? 0.92 : 0.25))
                 .foregroundStyle(.white.opacity(canSave ? 1 : 0.5))
                 .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
         }

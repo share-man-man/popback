@@ -352,9 +352,7 @@ struct ClipboardCardView: View {
 
     private var cardFillColor: Color {
         if isSelected {
-            return colorScheme == .dark
-                ? Color(red: 0.105, green: 0.125, blue: 0.165)
-                : Color(red: 0.965, green: 0.975, blue: 1.0)
+            return DesignTokens.Card.selectedBackgroundColor(for: colorScheme)
         }
         return DesignTokens.Card.backgroundColor(for: colorScheme)
     }

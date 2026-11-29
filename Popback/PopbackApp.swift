@@ -70,6 +70,7 @@ struct PopbackApp: App {
             SettingsView()
                 .environment(appState)
                 .modelContainer(sharedModelContainer)
+                .tint(DesignTokens.Brand.adaptiveAccent)
         }
         .defaultSize(width: 750, height: 605)
         .windowResizability(.contentMinSize)

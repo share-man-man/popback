@@ -25,6 +25,8 @@ struct ClipQueueView: View {
         .background(
             VisualEffectBackground(material: colorScheme == .dark ? .hudWindow : .popover)
         )
+        // Pin SwiftUI controls in the floating panel to Popback's warm terracotta accent.
+        .tint(DesignTokens.Brand.adaptiveAccent)
         // No rounded clip or border here: the window draws its own.
     }
 
@@ -55,7 +57,7 @@ struct ClipQueueView: View {
         HStack(spacing: 7) {
             Image(systemName: "square.stack.3d.up.fill")
                 .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(.tint)
+                .foregroundStyle(DesignTokens.Brand.accent(for: colorScheme))
             Text("Clip Queue")
                 .font(.system(size: 13, weight: .semibold))
             if !queue.list.isEmpty {
@@ -139,8 +141,13 @@ struct ClipQueueView: View {
         let item = entry.item
         return HStack(spacing: 8) {
             // The next item to paste is marked in the row itself: its icon in
-            // the accent color and its text in bold.
-            leadingIcon(for: item, tint: isNext ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
+            // the brand accent color and its text in bold.
+            leadingIcon(
+                for: item,
+                tint: isNext
+                    ? AnyShapeStyle(DesignTokens.Brand.accent(for: colorScheme))
+                    : AnyShapeStyle(.secondary)
+            )
             Text(verbatim: preview(of: item))
                 .font(.system(size: 12, weight: isNext ? .semibold : .regular))
                 .lineLimit(1)

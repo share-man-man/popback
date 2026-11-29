@@ -2,28 +2,59 @@ import AppKit
 import SwiftUI
 
 enum DesignTokens {
+    // MARK: - Brand Theme (W3 Warm Ivory & Terracotta Orange)
+
+    /// Shared warm terracotta brand tokens aligned with the W3 app icon across all surfaces.
+    enum Brand {
+        /// Primary terracotta orange accent (`#EA6218`), mirrored by `AccentColor.colorset`.
+        static let accent = Color(red: 0.918, green: 0.384, blue: 0.094)
+        /// Brighter warm orange used where higher contrast is needed on dark surfaces.
+        static let darkModeAccent = Color(red: 0.976, green: 0.525, blue: 0.212)
+        /// Dynamic terracotta accent adapting automatically between light and dark mode
+        /// regardless of macOS System Settings accent color overrides.
+        static let adaptiveAccent = Color(nsColor: NSColor(name: nil) { appearance in
+            /// Whether the active appearance resolves to a dark macOS theme.
+            let isDark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+            return isDark
+                ? NSColor(srgbRed: 0.976, green: 0.525, blue: 0.212, alpha: 1.0)
+                : NSColor(srgbRed: 0.918, green: 0.384, blue: 0.094, alpha: 1.0)
+        })
+
+        /// Adaptive brand accent matching the active light or dark appearance.
+        /// - Parameter colorScheme: Active system or app appearance.
+        static func accent(for colorScheme: ColorScheme) -> Color {
+            colorScheme == .dark ? darkModeAccent : accent
+        }
+    }
+
     // MARK: - Content Type Accent Colors
 
-    /// The color that marks a clip's type. macOS system colors, so each one
-    /// matches the rest of the system and shifts for dark mode and Increase
-    /// Contrast on its own. Every type gets its own hue.
+    /// Warm, Apple-native card header palette harmonized with the W3 terracotta theme.
+    /// Every content type retains a distinct hue while avoiding cold blue clashes.
     /// - Parameter contentType: The type whose default accent is being displayed.
     static func typeTint(for contentType: ContentType) -> Color {
         switch contentType {
         case .plainText:
-            return Color(nsColor: .systemBlue)
+            // Primary warm terracotta orange echoing the popped card rim on the app icon.
+            return Brand.accent
         case .richText:
-            return Color(nsColor: .systemIndigo)
+            // Warm amber gold inspired by Apple Notes.
+            return Color(red: 0.808, green: 0.525, blue: 0.118)
         case .html:
-            return Color(nsColor: .systemPurple)
+            // Warm terracotta rose.
+            return Color(red: 0.776, green: 0.322, blue: 0.278)
         case .image:
-            return Color(nsColor: .systemPink)
+            // Muted plum-berry rose.
+            return Color(red: 0.694, green: 0.349, blue: 0.455)
         case .url:
-            return Color(nsColor: .systemTeal)
+            // Warm sage-teal harmonizing with warm ivory surfaces.
+            return Color(red: 0.165, green: 0.522, blue: 0.486)
         case .fileURL:
-            return Color(nsColor: .systemOrange)
+            // Calm warm slate so file cards stay distinct from the terracotta selection ring.
+            return Color(red: 0.373, green: 0.435, blue: 0.506)
         case .color, .unknown:
-            return Color(nsColor: .systemGray)
+            // Warm stone graphite.
+            return Color(red: 0.439, green: 0.412, blue: 0.384)
         }
     }
 
@@ -41,21 +72,29 @@ enum DesignTokens {
 
         static func backgroundColor(for colorScheme: ColorScheme) -> Color {
             colorScheme == .dark
-                ? Color(white: 0.115)
-                : Color(white: 0.99)
+                ? Color(red: 0.125, green: 0.118, blue: 0.110)
+                : Color(red: 0.996, green: 0.992, blue: 0.984)
+        }
+
+        /// Subtle warm highlight fill used when a history card is selected.
+        /// - Parameter colorScheme: Active system or app appearance.
+        static func selectedBackgroundColor(for colorScheme: ColorScheme) -> Color {
+            colorScheme == .dark
+                ? Color(red: 0.165, green: 0.132, blue: 0.112)
+                : Color(red: 1.0, green: 0.972, blue: 0.950)
         }
 
         static func borderColor(for colorScheme: ColorScheme) -> Color {
             colorScheme == .dark
-                ? Color.white.opacity(0.10)
-                : Color.black.opacity(0.08)
+                ? Color(red: 1.0, green: 0.97, blue: 0.93).opacity(0.11)
+                : Color(red: 0.28, green: 0.22, blue: 0.16).opacity(0.10)
         }
 
         /// The resting border, a step darker (lighter in dark mode).
         static func hoverBorderColor(for colorScheme: ColorScheme) -> Color {
             colorScheme == .dark
-                ? Color.white.opacity(0.20)
-                : Color.black.opacity(0.16)
+                ? Color(red: 1.0, green: 0.97, blue: 0.93).opacity(0.22)
+                : Color(red: 0.28, green: 0.22, blue: 0.16).opacity(0.20)
         }
     }
 
@@ -112,8 +151,8 @@ enum DesignTokens {
 
         static func textColor(for colorScheme: ColorScheme) -> Color {
             colorScheme == .dark
-                ? Color(white: 0.88)
-                : Color(white: 0.20)
+                ? Color(red: 0.925, green: 0.906, blue: 0.882)
+                : Color(red: 0.169, green: 0.153, blue: 0.141)
         }
     }
 
@@ -125,15 +164,15 @@ enum DesignTokens {
 
         static func textColor(for colorScheme: ColorScheme) -> Color {
             colorScheme == .dark
-                ? Color(white: 0.62)
-                : Color(white: 0.40)
+                ? Color(red: 0.66, green: 0.63, blue: 0.59)
+                : Color(red: 0.44, green: 0.40, blue: 0.36)
         }
     }
 
     // MARK: - Card Selection
 
     enum Selection {
-        static let borderColor = Color(red: 0.231, green: 0.443, blue: 0.953) // #3B71F3
+        static let borderColor = Brand.accent
         static let borderWidth: CGFloat = 2.25
         static let defaultBorderWidth: CGFloat = 0.75
         // Shadows lean down (y > 0) like light from above, and stay soft:
@@ -203,8 +242,8 @@ enum DesignTokens {
 
     enum Checkerboard {
         static let cellSize: CGFloat = 8
-        static let lightColor = Color.white
-        static let darkColor = Color(white: 0.96) // #F5F5F5
+        static let lightColor = Color(red: 0.996, green: 0.992, blue: 0.984)
+        static let darkColor = Color(red: 0.957, green: 0.945, blue: 0.925)
     }
 
     // MARK: - Clip Queue
@@ -243,6 +282,79 @@ enum DesignTokens {
     enum MenuBar {
         /// Template image asset of the menu bar icon, also shown where the UI points to it.
         static let iconAssetName = "MenuBarIcon"
+    }
+
+    // MARK: - Onboarding
+
+    /// Shared layout dimensions and Apple native minimalist palette for the welcome tour window.
+    enum Onboarding {
+        /// Window content size shared by the window controller and SwiftUI root view.
+        /// Tall enough to show all three Step 1 feature cards without scrolling.
+        static let windowSize = CGSize(width: 540, height: 748)
+        /// Asset catalog name for the bundled history panel screenshot.
+        static let historyPreviewAssetName = "OnboardingHistoryPreview"
+        /// Asset catalog name for the bundled Clip Queue screenshot.
+        static let clipQueuePreviewAssetName = "OnboardingClipQueuePreview"
+        /// Asset catalog name for the bundled Quick Look preview screenshot.
+        static let quickLookPreviewAssetName = "OnboardingQuickLookPreview"
+        /// Horizontal content inset shared across steps and footer controls.
+        static let horizontalPadding: CGFloat = 34
+        /// Corner radius for grouped setting cards and preview frames.
+        static let cardCornerRadius: CGFloat = 12
+        /// Corner radius for embedded screenshot frames on the welcome step.
+        static let previewCornerRadius: CGFloat = 8
+        /// Fixed screenshot height for centered compact feature previews.
+        static let compactPreviewHeight: CGFloat = 122
+        /// Size of square icon tiles used in hint rows.
+        static let iconTileSize: CGFloat = 34
+        /// Corner radius for square icon tiles.
+        static let iconTileCornerRadius: CGFloat = 9
+        /// Height of the primary bottom call-to-action button.
+        static let primaryButtonHeight: CGFloat = 40
+        /// Corner radius of the primary bottom call-to-action button.
+        static let primaryButtonCornerRadius: CGFloat = 10
+        /// Single warm terracotta-orange accent matching the W3 app icon's popped card rim.
+        static let accent = Brand.accent
+
+        /// Subtle warm-neutral backdrop behind compact headers.
+        /// - Parameter colorScheme: Active light or dark appearance.
+        static func headerBackdrop(for colorScheme: ColorScheme) -> Color {
+            colorScheme == .dark
+                ? Color(red: 0.145, green: 0.137, blue: 0.129)
+                : Color(red: 0.973, green: 0.965, blue: 0.953)
+        }
+
+        /// Neutral fill for grouped cards and hint rows.
+        /// - Parameter colorScheme: Active light or dark appearance.
+        static func cardFill(for colorScheme: ColorScheme) -> Color {
+            colorScheme == .dark
+                ? Color.white.opacity(0.05)
+                : Color.black.opacity(0.024)
+        }
+
+        /// Crisp hairline stroke for grouped cards and screenshot stages.
+        /// - Parameter colorScheme: Active light or dark appearance.
+        static func cardBorder(for colorScheme: ColorScheme) -> Color {
+            colorScheme == .dark
+                ? Color.white.opacity(0.10)
+                : Color.black.opacity(0.08)
+        }
+
+        /// Subtle warm-stone stage fill framing screenshots on the welcome step.
+        /// - Parameter colorScheme: Active light or dark appearance.
+        static func previewStageFill(for colorScheme: ColorScheme) -> Color {
+            colorScheme == .dark
+                ? Color(red: 0.129, green: 0.122, blue: 0.114)
+                : Color(red: 0.957, green: 0.945, blue: 0.925)
+        }
+
+        /// Muted icon tile fill keeping non-accent iconography neutral and calm.
+        /// - Parameter colorScheme: Active light or dark appearance.
+        static func iconTileFill(for colorScheme: ColorScheme) -> Color {
+            colorScheme == .dark
+                ? Color.white.opacity(0.09)
+                : Color.black.opacity(0.055)
+        }
     }
 }
 

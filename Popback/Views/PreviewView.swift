@@ -113,8 +113,8 @@ struct PreviewView: View {
                 }
                 .padding(.horizontal, 12)
                 .padding(.vertical, 5)
-                .background(Color.accentColor.opacity(0.12))
-                .foregroundStyle(Color.accentColor)
+                .background(DesignTokens.Brand.accent(for: colorScheme).opacity(0.12))
+                .foregroundStyle(DesignTokens.Brand.accent(for: colorScheme))
                 .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
             }
             .buttonStyle(.plain)
@@ -124,13 +124,7 @@ struct PreviewView: View {
     }
 
     private var headerAccentColor: Color {
-        switch item.contentType {
-        case .plainText, .richText, .html, .unknown: return .blue
-        case .image: return .purple
-        case .url: return .teal
-        case .fileURL: return .orange
-        case .color: return .pink
-        }
+        DesignTokens.typeTint(for: item.contentType)
     }
 
     // MARK: - Content

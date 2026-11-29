@@ -981,6 +981,7 @@ final class PanelController {
                 }
             )
             .environment(appState)
+            .tint(DesignTokens.Brand.adaptiveAccent)
         )
 
         panel.orderFrontRegardless()
@@ -1041,6 +1042,7 @@ final class PanelController {
             rootView: HistoryPanelView()
                 .environment(appState)
                 .modelContainer(modelContainer)
+                .tint(DesignTokens.Brand.adaptiveAccent)
         )
         host.frame = NSRect(origin: .zero, size: size)
 

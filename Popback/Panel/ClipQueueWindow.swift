@@ -28,7 +28,12 @@ final class ClipQueueWindowController {
             /// The size the user last picked, or the default one.
             let size = ClipQueueWindowSize.load(minimum: Tokens.minimumSize) ?? Tokens.defaultSize
             let panel = ClipQueuePanel(contentRect: NSRect(origin: .zero, size: size))
-            let host = FirstMouseHostingView(rootView: ClipQueueView(queue: queue))
+            /// Hosting view pinned to Popback's warm terracotta tint so the non-activating
+            /// panel never falls back to macOS system blue.
+            let host = FirstMouseHostingView(
+                rootView: ClipQueueView(queue: queue)
+                    .tint(DesignTokens.Brand.adaptiveAccent)
+            )
             // The window sets the size, never the content.
             host.sizingOptions = []
             // The content runs under the hidden title bar, not below it.

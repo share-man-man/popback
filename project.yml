@@ -38,6 +38,7 @@ targets:
         POPBACK_MENU_BANNER: ""
         INFOPLIST_FILE: Popback/Info.plist
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
         ENABLE_HARDENED_RUNTIME: YES
       configs:
         Debug:

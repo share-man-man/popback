@@ -23,15 +23,15 @@ enum SettingsPane: String, CaseIterable, Identifiable {
         }
     }
 
-    /// Native symbol and semantic color that identify each settings category.
+    /// Native symbol and warm harmonized color that identify each settings category.
     var sidebarIcon: (name: String, tint: Color) {
         switch self {
-        case .general: ("gearshape.fill", .gray)
-        case .pasting: ("list.clipboard.fill", .blue)
-        case .privacy: ("hand.raised.fill", .green)
-        case .appearance: ("circle.lefthalf.filled", .purple)
-        case .shortcuts: ("command", .orange)
-        case .about: ("info.circle.fill", .teal)
+        case .general: ("gearshape.fill", Color(red: 0.49, green: 0.46, blue: 0.43))
+        case .pasting: ("list.clipboard.fill", DesignTokens.Brand.accent)
+        case .privacy: ("hand.raised.fill", Color(red: 0.24, green: 0.56, blue: 0.44))
+        case .appearance: ("circle.lefthalf.filled", Color(red: 0.76, green: 0.48, blue: 0.16))
+        case .shortcuts: ("command", Color(red: 0.78, green: 0.34, blue: 0.27))
+        case .about: ("info.circle.fill", Color(red: 0.37, green: 0.45, blue: 0.50))
         }
     }
 
@@ -126,7 +126,7 @@ struct SettingsView: View {
                         Spacer(minLength: 4)
                         Image(systemName: "arrow.down.circle.fill")
                             .font(.system(size: 11))
-                            .foregroundStyle(.blue)
+                            .foregroundStyle(DesignTokens.Brand.accent)
                             .help(String(localized: "An update for Popback is available."))
                     }
                 }

@@ -25,7 +25,7 @@ struct NavigationBarView: View {
     @State private var targetedPinboardID: UUID?
     /// The pinboard tab being dragged to a new position (#3).
     @State private var draggingPinboardID: UUID?
-    /// Where the dragged tab would land: a blue bar before or after a tab.
+    /// Where the dragged tab would land: an accent bar before or after a tab.
     @State private var tabDropIndicator: TabDropIndicator?
     @State private var renameText = ""
     /// Width of the divider and action buttons on the right. The same width is
@@ -194,7 +194,7 @@ struct NavigationBarView: View {
                         .overlay(alignment: tabDropIndicator?.edge == .trailing ? .trailing : .leading) {
                             if tabDropIndicator?.pinboardID == pinboard.id {
                                 RoundedRectangle(cornerRadius: 1, style: .continuous)
-                                    .fill(Color.accentColor)
+                                    .fill(DesignTokens.Brand.accent(for: colorScheme))
                                     .frame(width: 2, height: 20)
                                     .offset(x: tabDropIndicator?.edge == .trailing ? 3 : -3)
                                     .allowsHitTesting(false)
@@ -368,7 +368,7 @@ struct NavigationBarView: View {
 
     /// Moves the dragged tab to `target`'s position and saves the order.
     /// Tabs don't shuffle while dragging (a moving tab slid out from under
-    /// the pointer and swapped back); the blue bar shows the landing spot.
+    /// the pointer and swapped back); the accent bar shows the landing spot.
     private func moveDraggedTab(to target: UUID) {
         guard let dragged = draggingPinboardID, dragged != target else { return }
         var order = pinboards
@@ -560,7 +560,7 @@ private struct NavTabButton: View {
             .frame(height: DesignTokens.Nav.tabHeight)
             .background(
                 isDropTargeted
-                    ? Color.accentColor.opacity(colorScheme == .dark ? 0.24 : 0.16)
+                    ? DesignTokens.Brand.accent(for: colorScheme).opacity(colorScheme == .dark ? 0.24 : 0.16)
                     : isActive || isHovered
                     ? DesignTokens.Nav.activeBackground(for: colorScheme)
                     : Color.clear
@@ -568,7 +568,7 @@ private struct NavTabButton: View {
             .overlay(
                 RoundedRectangle(cornerRadius: DesignTokens.Nav.tabCornerRadius, style: .continuous)
                     .strokeBorder(
-                        isDropTargeted ? Color.accentColor.opacity(0.7) : Color.clear,
+                        isDropTargeted ? DesignTokens.Brand.accent(for: colorScheme).opacity(0.7) : Color.clear,
                         lineWidth: 1
                     )
             )
@@ -655,6 +655,7 @@ private struct OptionsMenuButton: View {
 
 private struct FilterMenuButton: View {
     @Environment(AppState.self) private var appState
+    @Environment(\.colorScheme) private var colorScheme
     /// Unfiltered records used to build the source menu only when it opens.
     let historyItems: [ClipboardItem]
 
@@ -672,7 +673,11 @@ private struct FilterMenuButton: View {
                 .font(.system(size: 14, weight: .medium))
                 // Accent while a filter is on, so a narrowed list never
                 // looks like missing history.
-                .foregroundStyle(searchState.hasFilters ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.secondary))
+                .foregroundStyle(
+                    searchState.hasFilters
+                        ? AnyShapeStyle(DesignTokens.Brand.accent(for: colorScheme))
+                        : AnyShapeStyle(.secondary)
+                )
                 .frame(width: 22, height: 22)
                 .background(
                     isHovered ? Color.primary.opacity(0.08) : Color.clear,
