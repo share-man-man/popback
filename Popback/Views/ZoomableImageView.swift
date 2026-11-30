@@ -31,6 +31,30 @@ final class ImageZoomController: ObservableObject {
         scrollView?.toggleFitAndActualSize(at: nil)
     }
 
+    /// Routes a trackpad `.magnify` event directly to the active `ZoomingImageScrollView` hosted in `window`.
+    /// - Parameters:
+    ///   - event: AppKit trackpad magnification event.
+    ///   - window: The Quick Look panel expected to host the active scroll view.
+    /// - Returns: `true` if the active scroll view handled the event.
+    @discardableResult
+    func handleMagnify(_ event: NSEvent, in window: NSWindow) -> Bool {
+        guard let scrollView, scrollView.window === window else { return false }
+        scrollView.handleMagnify(event)
+        return true
+    }
+
+    /// Routes a trackpad `.smartMagnify` (two-finger double-tap) event directly to the active scroll view.
+    /// - Parameters:
+    ///   - event: AppKit trackpad smart-magnify event.
+    ///   - window: The Quick Look panel expected to host the active scroll view.
+    /// - Returns: `true` if the active scroll view handled the event.
+    @discardableResult
+    func handleSmartMagnify(_ event: NSEvent, in window: NSWindow) -> Bool {
+        guard let scrollView, scrollView.window === window else { return false }
+        scrollView.handleSmartMagnify(event)
+        return true
+    }
+
     fileprivate func sync(from scrollView: ZoomingImageScrollView) {
         let magnification = scrollView.magnification
         if abs(self.magnification - magnification) > 0.0001 { self.magnification = magnification }
@@ -85,6 +109,8 @@ final class ZoomingImageScrollView: NSScrollView {
 
     private let imageView: CheckeredImageView
     private(set) var isFitted = true
+    /// Prevents initial Auto Layout clip-view resize notifications from clearing `isFitted` before the first `applyFit()`.
+    private var hasAppliedInitialFit = false
     private var lastLaidOutSize: CGSize = .zero
     private var dragOrigin: (point: NSPoint, visibleOrigin: NSPoint)?
     var onZoomChange: ((ZoomingImageScrollView) -> Void)?
@@ -98,6 +124,7 @@ final class ZoomingImageScrollView: NSScrollView {
         let clipView = CenteringClipView()
         clipView.drawsBackground = false
         contentView = clipView
+        wantsLayer = true
         drawsBackground = false
         borderType = .noBorder
         hasHorizontalScroller = true
@@ -127,6 +154,7 @@ final class ZoomingImageScrollView: NSScrollView {
         imageView.frame = NSRect(origin: .zero, size: image.size)
         lastLaidOutSize = .zero
         isFitted = true
+        hasAppliedInitialFit = false
         needsLayout = true
     }
 
@@ -168,6 +196,7 @@ final class ZoomingImageScrollView: NSScrollView {
         minMagnification = min(fit, 1)
         magnification = fit
         isFitted = true
+        hasAppliedInitialFit = true
         imageView.needsDisplay = true
         onZoomChange?(self)
     }
@@ -198,6 +227,7 @@ final class ZoomingImageScrollView: NSScrollView {
             return
         }
         isFitted = false
+        hasAppliedInitialFit = true
         setMagnification(target, centeredAt: point)
         imageView.needsDisplay = true
         onZoomChange?(self)
@@ -209,9 +239,8 @@ final class ZoomingImageScrollView: NSScrollView {
     }
 
     @objc private func clipBoundsDidChange(_ note: Notification) {
-        // Pinch and live magnification land here. Anything other than the fit
-        // magnification means the user has taken over the zoom level.
-        if isFitted, abs(magnification - fitMagnification) > 0.0001 {
+        // Ignore initial layout bounds notifications before the first fit magnification has been applied.
+        if hasAppliedInitialFit, isFitted, abs(magnification - fitMagnification) > 0.0001 {
             isFitted = false
         }
         imageView.needsDisplay = true
@@ -219,10 +248,54 @@ final class ZoomingImageScrollView: NSScrollView {
     }
 
     override func magnify(with event: NSEvent) {
-        super.magnify(with: event)
+        handleMagnify(event)
+    }
+
+    override func smartMagnify(with event: NSEvent) {
+        handleSmartMagnify(event)
+    }
+
+    /// Applies an incremental trackpad pinch gesture directly so magnification works reliably
+    /// inside non-activating `NSPanel` windows where AppKit's built-in gesture recognizer can stay idle.
+    /// - Parameter event: Trackpad `.magnify` event carrying incremental `magnification` delta.
+    func handleMagnify(_ event: NSEvent) {
+        if event.magnification != 0 {
+            /// Anchor at the cursor when over the image, or at the viewport center if triggered while cursor rests on the card shelf.
+            let point = anchorDocumentPoint(for: event)
+            /// Symmetric zoom multiplier computed from the pinch delta.
+            let factor = ImageZoomGesture.pinchZoomFactor(magnificationDelta: event.magnification)
+            zoom(by: factor, centeredAt: point)
+        }
         if event.phase == .ended || event.phase == .cancelled {
             snapToFitIfClose()
         }
+    }
+
+    /// Toggles between fit-to-window and actual size on a trackpad two-finger double-tap.
+    /// - Parameter event: Trackpad `.smartMagnify` event.
+    func handleSmartMagnify(_ event: NSEvent) {
+        /// Anchor at the cursor when over the image, or at the viewport center otherwise.
+        let point = anchorDocumentPoint(for: event)
+        toggleFitAndActualSize(at: point)
+    }
+
+    /// Resolves an event's pointer coordinates inside `imageView`, falling back to `visibleCenter`
+    /// whenever the pointer lies outside the image viewport.
+    /// - Parameter event: Mouse, scroll, or trackpad gesture event.
+    private func anchorDocumentPoint(for event: NSEvent) -> NSPoint {
+        /// Window-space point derived from the event or live screen cursor.
+        let windowPoint: NSPoint
+        if event.window === window {
+            windowPoint = event.locationInWindow
+        } else if let window {
+            windowPoint = window.convertPoint(fromScreen: NSEvent.mouseLocation)
+        } else {
+            return visibleCenter
+        }
+        /// Viewport-local point properly handling `isFlipped` coordinates.
+        let localPoint = convert(windowPoint, from: nil)
+        guard bounds.contains(localPoint) else { return visibleCenter }
+        return imageView.convert(windowPoint, from: nil)
     }
 
     private func snapToFitIfClose() {
@@ -235,16 +308,16 @@ final class ZoomingImageScrollView: NSScrollView {
     // MARK: - Mouse
 
     override func scrollWheel(with event: NSEvent) {
-        let modifiers = event.modifierFlags.intersection([.command, .option])
-        guard !modifiers.isEmpty else {
+        guard let factor = ImageZoomGesture.wheelZoomFactor(
+            deltaY: event.scrollingDeltaY,
+            hasPreciseScrollingDeltas: event.hasPreciseScrollingDeltas,
+            modifiers: event.modifierFlags
+        ) else {
             super.scrollWheel(with: event)
             return
         }
-        let delta = event.scrollingDeltaY
-        guard delta != 0 else { return }
-        let sensitivity: CGFloat = event.hasPreciseScrollingDeltas ? 0.01 : 0.08
-        let factor = exp(delta * sensitivity)
-        let point = imageView.convert(event.locationInWindow, from: nil)
+        /// Document-space anchor point kept stationary under the cursor while zooming.
+        let point = anchorDocumentPoint(for: event)
         zoom(by: factor, centeredAt: point)
     }
 
