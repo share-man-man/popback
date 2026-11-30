@@ -5,7 +5,7 @@ import Foundation
 enum OnboardingStep: Int, CaseIterable, Identifiable, Sendable {
     /// Showcases History Panel, Clip Queue, and Quick Look Preview alongside live shortcut configuration.
     case welcome = 0
-    /// Lets the user toggle core startup, pasting, feedback, and privacy switches.
+    /// Lets the user toggle core startup and pasting switches.
     case setup = 1
     /// Final confirmation screen ready to launch into daily use.
     case ready = 2

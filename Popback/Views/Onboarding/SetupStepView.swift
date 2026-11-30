@@ -1,16 +1,9 @@
-// Modified for Popback on 2026-11-29. SPDX-License-Identifier: GPL-3.0-only
+// Modified for Popback on 2026-11-30. SPDX-License-Identifier: GPL-3.0-only
 import SwiftUI
 
-/// Step 2 of onboarding: concise toggle switches for essential startup, pasting, feedback, and privacy options.
+/// Step 2 of onboarding: concise toggle switches for essential startup and pasting options.
 struct SetupStepView: View {
     @Environment(AppState.self) private var appState
-    /// Persisted preference controlling whether formatted text always pastes as plain text.
-    @AppStorage(PasteService.alwaysPlainTextDefaultsKey) private var alwaysPastePlainText = false
-    /// Persisted preference controlling subtle copy/paste audio feedback.
-    @AppStorage(SoundFeedback.defaultsKey) private var playsSounds = false
-    /// Persisted preference skipping confidential pasteboard entries such as passwords.
-    @AppStorage(ContentTypeClassifier.ignoresConfidentialDefaultsKey)
-    private var ignoresConfidential = ContentTypeClassifier.ignoresMarkedContentByDefault
 
     /// Live binding bridging the shared Launch at Login coordinator.
     private var launchAtLoginBinding: Binding<Bool> {
@@ -82,26 +75,6 @@ struct SetupStepView: View {
             )
 
             directPasteWarning
-
-            OnboardingRowDivider()
-
-            toggleRow(
-                title: "Always Paste as Plain Text",
-                info: "Removes fonts, colors, and links from rich text and HTML clips, pasting only the text.",
-                isOn: $alwaysPastePlainText
-            )
-
-            OnboardingRowDivider()
-
-            toggleRow(title: "Play Sounds", isOn: $playsSounds)
-
-            OnboardingRowDivider()
-
-            toggleRow(
-                title: "Ignore Confidential Content",
-                info: "Doesn't save passwords and other content that apps mark as confidential.",
-                isOn: $ignoresConfidential
-            )
         }
     }
 
