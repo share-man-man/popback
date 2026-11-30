@@ -15,8 +15,37 @@ struct MenuBarContentView: View {
         // Put the configuration above recent copies, where it is visible as soon as the menu opens.
         if let banner = Bundle.main.menuBanner {
             Text(verbatim: banner)
+            #if !DEBUG
             Divider()
+            #endif
         }
+
+        #if DEBUG
+        Menu {
+            Button {
+                appState.seedDemoData(resetExisting: false)
+            } label: {
+                Text(verbatim: "Seed Demo Data")
+            }
+
+            Button {
+                appState.seedDemoData(resetExisting: true)
+            } label: {
+                Text(verbatim: "Reset to Demo Data")
+            }
+
+            Divider()
+
+            Button {
+                appState.removeDemoData()
+            } label: {
+                Text(verbatim: "Remove Demo Data")
+            }
+        } label: {
+            Text(verbatim: "Demo Data")
+        }
+        Divider()
+        #endif
 
         if appState.directPastePermission.needsAttention {
             Button {

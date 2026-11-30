@@ -21,7 +21,13 @@ final class AppState {
     let panelController = PanelController()
     let searchState = SearchState()
     /// Live card color preferences for settings and every panel hosting view.
-    let cardColors = CardColors()
+    let cardColors: CardColors
+
+    /// Creates an app state instance with either shared or isolated card color preferences.
+    /// - Parameter cardColors: Card header color store; defaults to the installation's shared preferences.
+    init(cardColors: CardColors = CardColors()) {
+        self.cardColors = cardColors
+    }
     let clipQueue = ClipQueue()
     /// Set while the queue shortcut waits to be let go before starting the queue.
     @ObservationIgnored private var isStartingClipQueue = false
@@ -229,6 +235,66 @@ final class AppState {
             clipboardMonitor.refreshLatestItems()
         }
     }
+
+    #if DEBUG
+    // MARK: - Debug Demo Data
+
+    /// Applies `--seed-demo` or `--reset-demo` launch arguments in Debug builds.
+    func applyDebugLaunchArgumentsIfNeeded() {
+        guard let mode = DebugDemoSeeder.launchMode() else { return }
+        switch mode {
+        case .seed:
+            seedDemoData(resetExisting: false)
+        case .resetAndSeed:
+            seedDemoData(resetExisting: true)
+        }
+    }
+
+    /// Populates the debug library with deterministic demo clips and pinboards.
+    /// - Parameter resetExisting: Clears existing history and pinboards before seeding when `true`.
+    func seedDemoData(resetExisting: Bool) {
+        guard let context = modelContainer?.mainContext else { return }
+        if resetExisting {
+            resetTransientClipUIState()
+        }
+        do {
+            if resetExisting {
+                try DebugDemoSeeder.resetAndSeed(into: context)
+            } else {
+                try DebugDemoSeeder.seed(into: context)
+            }
+            ThumbnailImageCache.clear()
+            ClipMetadata.clear()
+            clipboardMonitor.refreshLatestItems()
+        } catch {
+            NSApp.presentError(error)
+        }
+    }
+
+    /// Removes only demo-owned clips and pinboards while keeping other debug history intact.
+    func removeDemoData() {
+        guard let context = modelContainer?.mainContext else { return }
+        resetTransientClipUIState()
+        do {
+            try DebugDemoSeeder.removeDemoData(from: context)
+            ThumbnailImageCache.clear()
+            ClipMetadata.clear()
+            clipboardMonitor.refreshLatestItems()
+        } catch {
+            NSApp.presentError(error)
+        }
+    }
+
+    /// Clears transient panel, undo, and queue state before bulk debug mutations.
+    private func resetTransientClipUIState() {
+        clipQueue.stop()
+        clipUndo.clear()
+        previewItem = nil
+        editingClipID = nil
+        searchState.reset()
+        selectedTab = .history
+    }
+    #endif
 
     private func presentDirectPastePermissionAlert() {
         DirectPastePermissionAlert.present(

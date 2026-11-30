@@ -79,6 +79,9 @@ struct PopbackApp: App {
     init() {
         let context = sharedModelContainer.mainContext
         appState.start(modelContext: context, modelContainer: sharedModelContainer)
+        #if DEBUG
+        appState.applyDebugLaunchArgumentsIfNeeded()
+        #endif
 
         // First-run welcome tour (NSApp is not ready in init, defer it)
         Task { @MainActor [appState, sharedModelContainer] in

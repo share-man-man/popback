@@ -98,6 +98,7 @@ targets:
       - path: Popback/Utilities/Logger+Popback.swift
       - path: Popback/Services/StoreManager.swift
       - path: Popback/Services/TransferService.swift
+      - path: Popback/Services/DebugDemoSeeder.swift
       - path: Popback/Services/LaunchAtLoginService.swift
       - path: Popback/Views/Onboarding/OnboardingModel.swift
     settings:
@@ -111,6 +112,9 @@ schemes:
         Popback: all
     run:
       config: Debug
+      commandLineArguments:
+        "--seed-demo": false
+        "--reset-demo": false
     test:
       config: Debug
       targets:
