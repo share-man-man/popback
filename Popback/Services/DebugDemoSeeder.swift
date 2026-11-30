@@ -204,6 +204,8 @@ enum DebugDemoSeeder {
         let id: UUID
         /// Pinboard tab title.
         let name: String
+        /// Curated dot color assigned to the demo pinboard.
+        let color: PinboardColor
         /// Ordered `(entryID, clipID)` pairs pinned to this board.
         let members: [(entryID: UUID, clipID: UUID)]
     }
@@ -310,7 +312,11 @@ enum DebugDemoSeeder {
                     board = existing
                 } else {
                     /// New demo pinboard appended after any existing user boards.
-                    let created = Pinboard(name: boardBlueprint.name, displayOrder: nextBoardOrder)
+                    let created = Pinboard(
+                        name: boardBlueprint.name,
+                        displayOrder: nextBoardOrder,
+                        colorName: boardBlueprint.color.rawValue
+                    )
                     created.id = boardBlueprint.id
                     created.createdAt = now
                     context.insert(created)
@@ -630,6 +636,7 @@ enum DebugDemoSeeder {
             BoardBlueprint(
                 id: DemoID.snippetsBoard,
                 name: "Snippets",
+                color: .terracotta,
                 members: [
                     (DemoID.snippetsEntryIDs[0], DemoID.releaseChecklist),
                     (DemoID.snippetsEntryIDs[1], DemoID.swiftSnippet),
@@ -640,6 +647,7 @@ enum DebugDemoSeeder {
             BoardBlueprint(
                 id: DemoID.designBoard,
                 name: "Design",
+                color: .teal,
                 members: [
                     (DemoID.designEntryIDs[0], DemoID.brandCardImage),
                     (DemoID.designEntryIDs[1], DemoID.tealColor),

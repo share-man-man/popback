@@ -69,6 +69,11 @@ final class DebugDemoSeederTests: XCTestCase {
         // Verify demo copy stays in English with no personal identifiers.
         /// Combined searchable text across every demo clip and pinboard.
         let boards = try context.fetch(FetchDescriptor<Pinboard>())
+        /// Demo pinboards should carry curated preset dot colors out of the box.
+        let snippetsBoard = try XCTUnwrap(boards.first { $0.id == DebugDemoSeeder.DemoID.snippetsBoard })
+        let designBoard = try XCTUnwrap(boards.first { $0.id == DebugDemoSeeder.DemoID.designBoard })
+        XCTAssertEqual(snippetsBoard.color, .terracotta)
+        XCTAssertEqual(designBoard.color, .teal)
         let allStrings: [String] = items.flatMap { [$0.textContent, $0.userTitle, $0.sourceAppName].compactMap { $0 } }
             + boards.map(\.name)
         for text in allStrings {

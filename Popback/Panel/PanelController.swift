@@ -19,9 +19,10 @@ final class PanelController {
     private var quickLookPanel: ClipboardQuickLookPanel?
     /// Persistent session backing the active Quick Look popover across card and file switches.
     private var quickLookSession: QuickLookSession?
-    /// Whether Popback was activated for Quick Look so focus should be yielded back on panel dismissal.
+    /// Whether Popback was activated temporarily (for Quick Look or the pinboard editor popover)
+    /// so focus should be yielded back to the source app when the panel hides.
     private var appActivatedForQuickLook = false
-    /// Frontmost source application active before Quick Look activated Popback.
+    /// Frontmost source application active before temporary activation brought Popback forward.
     private var quickLookPreviousApp: NSRunningApplication?
     private(set) var isVisible: Bool = false
     /// The window is still visible while its content slides out.
@@ -329,7 +330,8 @@ final class PanelController {
         panel.makeFirstResponder(nil)
         onPanelWillHide?()
         hideQuickLook()
-        /// Source application being reactivated if Quick Look temporarily activated Popback.
+        dismissChildPopovers()
+        /// Source application being reactivated if Quick Look or an editor popover temporarily activated Popback.
         let restoredApp = restoreAppAfterQuickLookIfNeeded()
 
         let panelHeight = panel.frame.height
@@ -465,6 +467,49 @@ final class PanelController {
 
     // MARK: - Click Monitor (dismiss on outside click)
 
+    /// Whether the panel currently has an open pinboard editor or visible child popover window.
+    private var hasPresentedChildPopover: Bool {
+        if appState?.isPinboardEditorPresented == true { return true }
+        return panel?.childWindows?.contains(where: \.isVisible) == true
+    }
+
+    /// Checks whether a screen point lands inside the visible history panel or any visible child popover window.
+    /// - Parameter screenPoint: Mouse position in global screen coordinates.
+    /// - Returns: `true` if the point lies inside the panel or an active child window.
+    private func containsInPanelOrChildWindows(_ screenPoint: NSPoint) -> Bool {
+        if let visibleFrame = visiblePanelFrame, visibleFrame.contains(screenPoint) {
+            return true
+        }
+        return panel?.childWindows?.contains { $0.isVisible && $0.frame.contains(screenPoint) } == true
+    }
+
+    /// Closes any visible child popover windows so they never float orphaned while the panel hides.
+    private func dismissChildPopovers() {
+        /// Snapshot of child windows currently attached to the history panel.
+        let children = panel?.childWindows ?? []
+        for child in children where child.isVisible {
+            child.orderOut(nil)
+        }
+    }
+
+    /// Prepares the non-activating history panel for a SwiftUI popover containing editable controls:
+    /// closes Quick Look if active, marks editor state, and temporarily activates Popback so the
+    /// popover's text field receives reliable keyboard and IME focus.
+    func beginPinboardEditorPresentation() {
+        if quickLookPanel != nil { hideQuickLook() }
+        appState?.isPinboardEditorPresented = true
+        activateAppTemporarilyIfNeeded()
+    }
+
+    /// Restores keyboard focus to the history shelf after the pinboard editor popover closes.
+    func endPinboardEditorPresentation() {
+        appState?.isPinboardEditorPresented = false
+        guard isVisible, !isHiding, let panel else { return }
+        panel.orderFrontRegardless()
+        panel.makeKeyAndOrderFront(nil)
+        panel.makeFirstResponder(nil)
+    }
+
     private func installClickMonitor() {
         clickMonitor = NSEvent.addGlobalMonitorForEvents(
             matching: [.leftMouseDown, .rightMouseDown, .leftMouseUp]
@@ -475,8 +520,8 @@ final class PanelController {
                     self.appState?.finishClipboardDrag()
                     return
                 }
-                if let visibleFrame = self.visiblePanelFrame,
-                   !visibleFrame.contains(NSEvent.mouseLocation) {
+                if self.visiblePanelFrame != nil,
+                   !self.containsInPanelOrChildWindows(NSEvent.mouseLocation) {
                     self.hidePanel()
                 }
             }
@@ -504,10 +549,13 @@ final class PanelController {
                           event.window === self.panel,
                           let visibleFrame = self.visiblePanelFrame,
                           !visibleFrame.contains(NSEvent.mouseLocation) {
-                    // A click on the shadow band above the panel still lands
-                    // on the panel's window. It is outside what people see as
-                    // the panel, so treat it like any other outside click.
-                    self.hidePanel()
+                    // Let an open popover absorb the first outside click rather than closing the whole panel.
+                    if !self.hasPresentedChildPopover {
+                        // A click on the shadow band above the panel still lands
+                        // on the panel's window. It is outside what people see as
+                        // the panel, so treat it like any other outside click.
+                        self.hidePanel()
+                    }
                 } else {
                     self.releaseTextFocusIfNeeded(for: event)
                 }
@@ -641,7 +689,7 @@ final class PanelController {
     }
 
     private func releaseTextFocusIfNeeded(for event: NSEvent) {
-        guard isVisible, let panel else { return }
+        guard isVisible, let panel, event.window === panel else { return }
 
         let screenPoint = NSEvent.mouseLocation
         guard visiblePanelFrame?.contains(screenPoint) == true else { return }
@@ -694,7 +742,8 @@ final class PanelController {
         flagsMonitor = NSEvent.addLocalMonitorForEvents(matching: .flagsChanged) { event in
             let commandOnly = event.modifierFlags.intersection([.command, .option, .control, .shift]) == .command
             MainActor.assumeIsolated { [weak self] in
-                self?.commandHeldChanged(commandOnly)
+                guard let self else { return }
+                self.commandHeldChanged(self.hasPresentedChildPopover ? false : commandOnly)
             }
             return event
         }
@@ -714,10 +763,11 @@ final class PanelController {
                     return false
                 }
 
-                // Never navigate behind a create/rename/delete sheet or modal.
+                // Never navigate behind a create/rename/delete sheet, modal, or child popover.
                 guard self.panel?.attachedSheet == nil,
                       self.quickLookPanel?.attachedSheet == nil,
-                      NSApp.modalWindow == nil else { return false }
+                      NSApp.modalWindow == nil,
+                      !self.hasPresentedChildPopover else { return false }
 
                 // While a clip is edited in the preview the keys belong to the
                 // editor. Esc cancels (unless an input method is composing);
@@ -1117,11 +1167,11 @@ final class PanelController {
         quickLookPreviousApp = nil
     }
 
-    /// Activates Popback in WindowServer while Quick Look is visible so macOS synthesizes trackpad
-    /// `.magnify` / `.smartMagnify` gestures. Uses `NSRunningApplication.current.isActive` because
-    /// `NSApp.isActive` can report `true` for an accessory app even while another app owns WindowServer focus.
-    /// - Parameter targetPanel: Quick Look overlay panel being presented or updated.
-    private func activateAppForQuickLookIfNeeded(targetPanel: ClipboardQuickLookPanel) {
+    /// Activates Popback in WindowServer while Quick Look or an editor popover is visible so
+    /// macOS delivers trackpad gestures and full popover text/IME focus. Uses
+    /// `NSRunningApplication.current.isActive` because `NSApp.isActive` can report `true` for
+    /// an accessory app even while another app owns WindowServer focus.
+    private func activateAppTemporarilyIfNeeded() {
         if !NSRunningApplication.current.isActive {
             /// Currently frontmost source application to restore when the panel hides or pastes.
             let frontmost = NSWorkspace.shared.frontmostApplication
@@ -1131,6 +1181,12 @@ final class PanelController {
             appActivatedForQuickLook = true
             NSApp.activate(ignoringOtherApps: true)
         }
+    }
+
+    /// Activates Popback in WindowServer and makes the Quick Look overlay panel key.
+    /// - Parameter targetPanel: Quick Look overlay panel being presented or updated.
+    private func activateAppForQuickLookIfNeeded(targetPanel: ClipboardQuickLookPanel) {
+        activateAppTemporarilyIfNeeded()
         targetPanel.makeKeyAndOrderFront(nil)
     }
 

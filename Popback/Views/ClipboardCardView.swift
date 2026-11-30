@@ -95,21 +95,34 @@ struct ClipboardCardView: View {
             if let onMoveToPinboard, !otherPinboards.isEmpty {
                 Menu("Move to Pinboard") {
                     ForEach(otherPinboards) { pinboard in
-                        Button(pinboard.name) { onMoveToPinboard(pinboard) }
+                        Button {
+                            onMoveToPinboard(pinboard)
+                        } label: {
+                            Label {
+                                Text(pinboard.name)
+                            } icon: {
+                                Image(nsImage: pinboard.color.menuDotImage())
+                            }
+                        }
                     }
                 }
             }
             if !otherPinboards.isEmpty {
                 Menu("Add to Pinboard") {
                     ForEach(otherPinboards) { pinboard in
+                        /// Whether this clip already belongs to `pinboard`.
                         let alreadyAdded = pinboard.entries.contains { $0.clipboardItem?.id == item.id }
                         Button {
                             addToPinboard(pinboard)
                         } label: {
-                            if alreadyAdded {
-                                Label(pinboard.name, systemImage: "checkmark")
-                            } else {
+                            Label {
                                 Text(pinboard.name)
+                            } icon: {
+                                if alreadyAdded {
+                                    Image(systemName: "checkmark")
+                                } else {
+                                    Image(nsImage: pinboard.color.menuDotImage())
+                                }
                             }
                         }
                         .disabled(alreadyAdded)

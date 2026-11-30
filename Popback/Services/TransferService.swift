@@ -22,6 +22,8 @@ struct TransferDocument: Codable {
         var name: String
         var displayOrder: Int
         var createdAt: Date
+        /// Optional `PinboardColor` token omitted in older v1 backups.
+        var colorName: String?
     }
 
     struct Entry: Codable {
@@ -129,7 +131,8 @@ enum TransferService {
                     id: board.id,
                     name: board.name,
                     displayOrder: board.displayOrder,
-                    createdAt: board.createdAt
+                    createdAt: board.createdAt,
+                    colorName: board.colorName
                 )
             },
             entries: entryRecords,
@@ -211,7 +214,12 @@ enum TransferService {
         let existingBoards = try context.fetch(FetchDescriptor<Pinboard>())
         var boardsByID = Dictionary(uniqueKeysWithValues: existingBoards.map { ($0.id, $0) })
         for record in doc.pinboards where boardsByID[record.id] == nil {
-            let board = Pinboard(name: record.name, displayOrder: record.displayOrder)
+            /// Reconstructed pinboard preserving its optional preset color token.
+            let board = Pinboard(
+                name: record.name,
+                displayOrder: record.displayOrder,
+                colorName: record.colorName
+            )
             board.id = record.id
             board.createdAt = record.createdAt
             context.insert(board)

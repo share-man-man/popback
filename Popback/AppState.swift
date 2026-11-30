@@ -62,6 +62,8 @@ final class AppState {
     /// True while ⌘ alone is held with the panel open: tabs show the number
     /// that ⌘-number jumps to (#53).
     var showsTabShortcutHints = false
+    /// True while the pinboard create/edit popover is presented above the navigation bar.
+    var isPinboardEditorPresented = false
     @ObservationIgnored private var toastTask: Task<Void, Never>?
     private(set) var modelContainer: ModelContainer?
 
@@ -454,6 +456,7 @@ final class AppState {
         hoveredClipID = nil
         draggedPinboardEntry = nil
         editingClipID = nil
+        isPinboardEditorPresented = false
         panelToast = nil
         toastTask?.cancel()
         draggedClipboardItemID = nil

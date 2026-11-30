@@ -19,15 +19,18 @@ struct NavigationBarView: View {
     @Query private var pinboardEntries: [PinboardEntry]
 
     @State private var isAddingPinboard = false
+    /// Prefilled title passed into the create-pinboard popover.
     @State private var newPinboardName = ""
-    @State private var renamingPinboard: Pinboard?
+    /// Suggested preset color passed into the create-pinboard popover.
+    @State private var newPinboardColor: PinboardColor = .terracotta
+    /// Identifier of the pinboard currently open in the edit popover, if any.
+    @State private var editingPinboardID: UUID?
     @State private var deletingPinboard: Pinboard?
     @State private var targetedPinboardID: UUID?
     /// The pinboard tab being dragged to a new position (#3).
     @State private var draggingPinboardID: UUID?
     /// Where the dragged tab would land: an accent bar before or after a tab.
     @State private var tabDropIndicator: TabDropIndicator?
-    @State private var renameText = ""
     /// Width of the divider and action buttons on the right. The same width is
     /// reserved on the left so the search field and tabs sit in the middle.
     @State private var trailingGroupWidth: CGFloat = 0
@@ -49,10 +52,19 @@ struct NavigationBarView: View {
         .onChange(of: pinboards.map(\.id)) { _, ids in
             appState.orderedPinboardIDs = ids
         }
-        .alert("Create Pinboard", isPresented: $isAddingPinboard) {
-            TextField("Name", text: $newPinboardName)
-            Button("Cancel", role: .cancel) { newPinboardName = "" }
-            Button("Create") { createPinboard() }
+        .onChange(of: isAnyPinboardEditorOpen) { _, isOpen in
+            if isOpen {
+                appState.panelController.beginPinboardEditorPresentation()
+            } else {
+                appState.panelController.endPinboardEditorPresentation()
+            }
+        }
+        .onChange(of: appState.isPinboardEditorPresented) { _, isPresented in
+            // Dismiss local popover bindings when the panel hides externally.
+            if !isPresented, isAnyPinboardEditorOpen {
+                isAddingPinboard = false
+                editingPinboardID = nil
+            }
         }
         .onChange(of: appState.clearHistoryRequested) { _, newValue in
             if newValue {
@@ -75,21 +87,11 @@ struct NavigationBarView: View {
         } message: {
             Text("This removes the pinboard only. The clips stay in clipboard history.")
         }
-        .alert("Rename Pinboard", isPresented: .init(
-            get: { renamingPinboard != nil },
-            set: { if !$0 { renamingPinboard = nil } }
-        )) {
-            TextField("Name", text: $renameText)
-            Button("Cancel", role: .cancel) { renamingPinboard = nil }
-            Button("Save") {
-                let trimmed = renameText.trimmingCharacters(in: .whitespaces)
-                if !trimmed.isEmpty {
-                    renamingPinboard?.name = trimmed
-                    try? modelContext.save()
-                }
-                renamingPinboard = nil
-            }
-        }
+    }
+
+    /// Whether either the create or edit pinboard popover is currently open.
+    private var isAnyPinboardEditorOpen: Bool {
+        isAddingPinboard || editingPinboardID != nil
     }
 
     // MARK: - Navigation Bar (default state)
@@ -140,7 +142,7 @@ struct NavigationBarView: View {
                 HStack(spacing: 4) {
                     navTab(
                         label: String(localized: "History"),
-                        icon: "clock",
+                        leading: .icon("clock"),
                         isActive: appState.selectedTab == .history,
                         shortcutNumber: 1
                     ) {
@@ -158,7 +160,7 @@ struct NavigationBarView: View {
                     ForEach(Array(pinboards.enumerated()), id: \.element.id) { index, pinboard in
                         navTab(
                             label: pinboard.name,
-                            icon: "folder",
+                            leading: .dot(pinboard.color),
                             isActive: appState.selectedTab == .pinboard(pinboard.id),
                             isDropTargeted: targetedPinboardID == pinboard.id,
                             shortcutNumber: index + 2 <= 9 ? index + 2 : nil
@@ -167,6 +169,24 @@ struct NavigationBarView: View {
                         }
                         .id(PanelTab.pinboard(pinboard.id))
                         .help(PanelTabShortcut.hint(at: index + 1).map { "\(pinboard.name) (\($0))" } ?? pinboard.name)
+                        .popover(
+                            isPresented: editPopoverBinding(for: pinboard),
+                            attachmentAnchor: .rect(.bounds),
+                            arrowEdge: .top
+                        ) {
+                            PinboardEditorPopover(
+                                initialName: pinboard.name,
+                                initialColor: pinboard.color,
+                                confirmTitle: "Save",
+                                onSave: { updatedName, updatedColor in
+                                    updatePinboard(pinboard, name: updatedName, color: updatedColor)
+                                    editingPinboardID = nil
+                                },
+                                onCancel: {
+                                    editingPinboardID = nil
+                                }
+                            )
+                        }
                         .onDrag {
                             draggingPinboardID = pinboard.id
                             let provider = NSItemProvider()
@@ -200,15 +220,16 @@ struct NavigationBarView: View {
                                     .allowsHitTesting(false)
                             }
                         }
-                        .contextMenu {
-                            Button("Rename Pinboard") {
-                                renameText = pinboard.name
-                                renamingPinboard = pinboard
-                            }
-                            Divider()
-                            Button("Delete Pinboard", role: .destructive) {
-                                deletingPinboard = pinboard
-                            }
+                        .overlay {
+                            PinboardTabContextMenuOverlay(
+                                onEdit: {
+                                    isAddingPinboard = false
+                                    editingPinboardID = pinboard.id
+                                },
+                                onDelete: {
+                                    deletingPinboard = pinboard
+                                }
+                            )
                         }
                     }
                 }
@@ -228,10 +249,30 @@ struct NavigationBarView: View {
             iconSize: 12,
             colorScheme: colorScheme
         ) {
+            editingPinboardID = nil
             newPinboardName = nextPinboardName()
+            newPinboardColor = PinboardColor.nextSuggested(avoiding: pinboards.map(\.color))
             isAddingPinboard = true
         }
         .help("New Pinboard")
+        .popover(
+            isPresented: $isAddingPinboard,
+            attachmentAnchor: .rect(.bounds),
+            arrowEdge: .top
+        ) {
+            PinboardEditorPopover(
+                initialName: newPinboardName,
+                initialColor: newPinboardColor,
+                confirmTitle: "Create",
+                onSave: { name, color in
+                    createPinboard(name: name, color: color)
+                    isAddingPinboard = false
+                },
+                onCancel: {
+                    isAddingPinboard = false
+                }
+            )
+        }
     }
 
     private var actionGroup: some View {
@@ -301,9 +342,17 @@ struct NavigationBarView: View {
 
     // MARK: - Tab Component
 
+    /// Builds a navigation tab showing either a system symbol (History) or a colored dot (Pinboard).
+    /// - Parameters:
+    ///   - label: Visible tab title.
+    ///   - leading: Leading glyph or pinboard color dot.
+    ///   - isActive: Whether this tab is currently selected.
+    ///   - isDropTargeted: Whether a clip drag is hovering over this tab.
+    ///   - shortcutNumber: Numeric ⌘-shortcut badge shown while ⌘ is held.
+    ///   - action: Callback invoked on tap.
     private func navTab(
         label: String,
-        icon: String? = nil,
+        leading: NavTabLeading,
         isActive: Bool,
         isDropTargeted: Bool = false,
         shortcutNumber: Int? = nil,
@@ -311,12 +360,26 @@ struct NavigationBarView: View {
     ) -> some View {
         NavTabButton(
             label: label,
-            icon: icon,
+            leading: leading,
             isActive: isActive,
             isDropTargeted: isDropTargeted,
             shortcutNumber: appState.showsTabShortcutHints ? shortcutNumber : nil,
             colorScheme: colorScheme,
             action: action
+        )
+    }
+
+    /// Creates a popover presentation binding scoped to a specific pinboard tab.
+    /// - Parameter pinboard: Pinboard associated with the tab.
+    /// - Returns: Binding reflecting whether `pinboard` is currently being edited.
+    private func editPopoverBinding(for pinboard: Pinboard) -> Binding<Bool> {
+        Binding(
+            get: { editingPinboardID == pinboard.id },
+            set: { isPresented in
+                if !isPresented, editingPinboardID == pinboard.id {
+                    editingPinboardID = nil
+                }
+            }
         )
     }
 
@@ -384,17 +447,39 @@ struct NavigationBarView: View {
         appState.orderedPinboardIDs = order.map(\.id)
     }
 
-    private func createPinboard() {
-        let trimmed = newPinboardName.trimmingCharacters(in: .whitespaces)
+    /// Creates and selects a new pinboard using the user's chosen name and preset color.
+    /// - Parameters:
+    ///   - rawName: Name entered in the create popover.
+    ///   - color: Selected preset dot color.
+    private func createPinboard(name rawName: String, color: PinboardColor) {
+        /// Whitespace-trimmed user input.
+        let trimmed = rawName.trimmingCharacters(in: .whitespacesAndNewlines)
+        /// Final unique pinboard title.
         let name = trimmed.isEmpty ? nextPinboardName() : uniquePinboardName(preferred: trimmed)
+        /// Appended horizontal display order.
         let nextOrder = (pinboards.map(\.displayOrder).max() ?? -1) + 1
-        let pinboard = Pinboard(name: name, displayOrder: nextOrder)
+        /// Persisted pinboard carrying its chosen preset color token.
+        let pinboard = Pinboard(name: name, displayOrder: nextOrder, colorName: color.rawValue)
         modelContext.insert(pinboard)
         try? modelContext.save()
         newPinboardName = ""
         // Keep shortcut positions current until @Query publishes the insert.
         appState.orderedPinboardIDs = pinboards.filter { $0.id != pinboard.id }.map(\.id) + [pinboard.id]
         appState.panelController.selectTab(.pinboard(pinboard.id))
+    }
+
+    /// Updates an existing pinboard's title and preset color in SwiftData.
+    /// - Parameters:
+    ///   - pinboard: Pinboard record to mutate.
+    ///   - rawName: Updated name submitted from the edit popover.
+    ///   - color: Updated preset color submitted from the edit popover.
+    private func updatePinboard(_ pinboard: Pinboard, name rawName: String, color: PinboardColor) {
+        /// Validated non-empty pinboard title.
+        let trimmed = rawName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        pinboard.name = trimmed
+        pinboard.color = color
+        try? modelContext.save()
     }
 
     /// Freezes the panel's current selection for the shared confirmation.
@@ -485,6 +570,9 @@ struct NavigationBarView: View {
     }
 
     private func deletePinboard(_ pinboard: Pinboard) {
+        if editingPinboardID == pinboard.id {
+            editingPinboardID = nil
+        }
         if appState.selectedTab == .pinboard(pinboard.id) {
             appState.panelController.selectTab(.history)
         }
@@ -496,17 +584,54 @@ struct NavigationBarView: View {
 
 // MARK: - NavTabButton (extracted for @State hover)
 
+/// Leading visual marker for a navigation bar tab.
+private enum NavTabLeading {
+    /// SF Symbol used for system tabs such as History.
+    case icon(String)
+    /// Curated color dot representing a user pinboard.
+    case dot(PinboardColor)
+}
+
 private struct NavTabButton: View {
     let label: String
-    let icon: String?
+    let leading: NavTabLeading
     let isActive: Bool
     let isDropTargeted: Bool
-    /// Shown in place of the icon while ⌘ is held (#53).
+    /// Shown in place of the leading icon or dot while ⌘ is held (#53).
     let shortcutNumber: Int?
     let colorScheme: ColorScheme
     let action: () -> Void
 
     @State private var isHovered = false
+
+    /// Pinboard preset color when this tab represents a pinboard, otherwise `nil`.
+    private var pinboardColor: PinboardColor? {
+        if case .dot(let color) = leading { return color }
+        return nil
+    }
+
+    /// Capsule background adapting to drop targeting, active selection, and hover.
+    private var tabBackground: Color {
+        if isDropTargeted {
+            return pinboardColor?.tabDropBackground(for: colorScheme)
+                ?? DesignTokens.Brand.accent(for: colorScheme).opacity(colorScheme == .dark ? 0.24 : 0.16)
+        }
+        if isActive {
+            return pinboardColor?.tabSelectedBackground(for: colorScheme)
+                ?? DesignTokens.Nav.activeBackground(for: colorScheme)
+        }
+        if isHovered {
+            return DesignTokens.Nav.activeBackground(for: colorScheme)
+        }
+        return Color.clear
+    }
+
+    /// Stroke highlight drawn when a dragged clip targets this tab.
+    private var tabBorder: Color {
+        guard isDropTargeted else { return Color.clear }
+        return pinboardColor?.tabDropBorder(for: colorScheme)
+            ?? DesignTokens.Brand.accent(for: colorScheme).opacity(0.7)
+    }
 
     var body: some View {
         // A tap gesture rather than a Button: a Button keeps the mouse and a
@@ -525,54 +650,70 @@ private struct NavTabButton: View {
     }
 
     private var tabLabel: some View {
-            HStack(spacing: 5) {
-                if let icon {
-                    // The number sits over the hidden icon so the tabs keep
-                    // their widths and don't shift while ⌘ is held.
-                    Image(systemName: icon)
-                        .font(.system(size: 11, weight: .medium))
-                        .opacity(shortcutNumber == nil ? 1 : 0)
-                        .overlay {
-                            if let shortcutNumber {
-                                Text(verbatim: "\(shortcutNumber)")
-                                    .font(.system(size: 9, weight: .bold, design: .rounded))
-                                    .monospacedDigit()
-                                    .frame(width: 14, height: 14)
-                                    .background(
-                                        RoundedRectangle(cornerRadius: 3.5, style: .continuous)
-                                            .strokeBorder(.foreground.opacity(0.55), lineWidth: 1)
-                                    )
-                                    .transition(.opacity)
-                            }
-                        }
-                }
+        HStack(spacing: 5) {
+            // Fixed square slot keeps tab widths stable when ⌘ swaps the dot/icon for a number badge.
+            ZStack {
+                leadingMarker
+                    .opacity(shortcutNumber == nil ? 1 : 0)
 
-                Text(label)
-                    .font(isActive ? DesignTokens.Nav.activeFont : DesignTokens.Nav.inactiveFont)
-                    .lineLimit(1)
+                if let shortcutNumber {
+                    Text(verbatim: "\(shortcutNumber)")
+                        .font(.system(size: 9, weight: .bold, design: .rounded))
+                        .monospacedDigit()
+                        .frame(
+                            width: DesignTokens.Nav.leadingSlotSize,
+                            height: DesignTokens.Nav.leadingSlotSize
+                        )
+                        .background(
+                            RoundedRectangle(cornerRadius: 3.5, style: .continuous)
+                                .strokeBorder(.foreground.opacity(0.55), lineWidth: 1)
+                        )
+                        .transition(.opacity)
+                }
             }
-            .foregroundStyle(
-                isActive
-                    ? DesignTokens.Nav.activeTextColor(for: colorScheme)
-                    : DesignTokens.Nav.inactiveTextColor(for: colorScheme)
+            .frame(
+                width: DesignTokens.Nav.leadingSlotSize,
+                height: DesignTokens.Nav.leadingSlotSize
             )
-            .padding(.horizontal, 10)
-            .frame(height: DesignTokens.Nav.tabHeight)
-            .background(
-                isDropTargeted
-                    ? DesignTokens.Brand.accent(for: colorScheme).opacity(colorScheme == .dark ? 0.24 : 0.16)
-                    : isActive || isHovered
-                    ? DesignTokens.Nav.activeBackground(for: colorScheme)
-                    : Color.clear
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: DesignTokens.Nav.tabCornerRadius, style: .continuous)
-                    .strokeBorder(
-                        isDropTargeted ? DesignTokens.Brand.accent(for: colorScheme).opacity(0.7) : Color.clear,
-                        lineWidth: 1
-                    )
-            )
-            .clipShape(RoundedRectangle(cornerRadius: DesignTokens.Nav.tabCornerRadius, style: .continuous))
+
+            Text(label)
+                .font(isActive ? DesignTokens.Nav.activeFont : DesignTokens.Nav.inactiveFont)
+                .lineLimit(1)
+        }
+        .foregroundStyle(
+            isActive
+                ? DesignTokens.Nav.activeTextColor(for: colorScheme)
+                : DesignTokens.Nav.inactiveTextColor(for: colorScheme)
+        )
+        .padding(.horizontal, 10)
+        .frame(height: DesignTokens.Nav.tabHeight)
+        .background(tabBackground)
+        .overlay(
+            RoundedRectangle(cornerRadius: DesignTokens.Nav.tabCornerRadius, style: .continuous)
+                .strokeBorder(tabBorder, lineWidth: 1)
+        )
+        .clipShape(RoundedRectangle(cornerRadius: DesignTokens.Nav.tabCornerRadius, style: .continuous))
+    }
+
+    /// Leading SF Symbol or pinboard color dot centered inside the fixed leading slot.
+    @ViewBuilder
+    private var leadingMarker: some View {
+        switch leading {
+        case .icon(let symbolName):
+            Image(systemName: symbolName)
+                .font(.system(size: 11, weight: .medium))
+        case .dot(let color):
+            Circle()
+                .fill(color.color(for: colorScheme))
+                .frame(width: DesignTokens.Nav.dotSize, height: DesignTokens.Nav.dotSize)
+                .overlay(
+                    Circle()
+                        .strokeBorder(
+                            colorScheme == .dark ? Color.white.opacity(0.18) : Color.black.opacity(0.10),
+                            lineWidth: 0.5
+                        )
+                )
+        }
     }
 }
 
@@ -761,6 +902,120 @@ private struct FilterMenuButton: View {
             item.toolTip = id
         }
         return item
+    }
+}
+
+// MARK: - Pinboard Tab Context Menu
+
+/// Transparent AppKit overlay capturing secondary clicks on a pinboard tab so its menu
+/// opens cleanly below the navigation bar instead of overlapping the tab at the cursor.
+private struct PinboardTabContextMenuOverlay: NSViewRepresentable {
+    /// Callback opening the pinboard editor popover.
+    let onEdit: @MainActor () -> Void
+    /// Callback opening the delete-pinboard confirmation alert.
+    let onDelete: @MainActor () -> Void
+
+    func makeNSView(context: Context) -> PinboardTabContextMenuView {
+        /// Overlay NSView passing all non-context pointer events through to SwiftUI.
+        let view = PinboardTabContextMenuView()
+        view.onEdit = onEdit
+        view.onDelete = onDelete
+        return view
+    }
+
+    func updateNSView(_ nsView: PinboardTabContextMenuView, context: Context) {
+        nsView.onEdit = onEdit
+        nsView.onDelete = onDelete
+    }
+}
+
+/// AppKit hit-test overlay that intercepts only right-clicks and Control-clicks to show an
+/// anchored `NSMenu` directly below the tab's leading edge.
+@MainActor
+private final class PinboardTabContextMenuView: NSView {
+    /// Handler invoked when "Edit Pinboard…" is chosen.
+    var onEdit: (@MainActor () -> Void)?
+    /// Handler invoked when "Delete Pinboard" is chosen.
+    var onDelete: (@MainActor () -> Void)?
+
+    /// Allow right-clicks to trigger immediately while Popback's panel is non-activating.
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    /// Captures only secondary clicks inside the tab bounds; leaves left clicks, drags,
+    /// drops, hovers, and tooltips completely untouched for SwiftUI.
+    /// - Parameter point: Pointer location in superview coordinates.
+    /// - Returns: `self` for right-click / Control-click inside bounds, otherwise `nil`.
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        guard let event = NSApp.currentEvent ?? window?.currentEvent else { return nil }
+        /// Whether the active AppKit event requests a context menu.
+        let isContextClick = event.type == .rightMouseDown
+            || (event.type == .leftMouseDown && event.modifierFlags.contains(.control))
+        guard isContextClick else { return nil }
+        return super.hitTest(point)
+    }
+
+    override func rightMouseDown(with event: NSEvent) {
+        presentAnchoredMenu()
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        if event.modifierFlags.contains(.control) {
+            presentAnchoredMenu()
+        } else {
+            super.mouseDown(with: event)
+        }
+    }
+
+    /// Builds and presents the tab's action menu anchored cleanly below the tab's bottom-leading edge.
+    private func presentAnchoredMenu() {
+        /// Native context menu listing Edit and Delete actions for the pinboard.
+        let menu = NSMenu()
+
+        /// Opens the compact popover to rename or recolor this pinboard.
+        let editItem = NSMenuItem(
+            title: String(localized: "Edit Pinboard…"),
+            action: #selector(handleEdit),
+            keyEquivalent: ""
+        )
+        editItem.target = self
+        menu.addItem(editItem)
+
+        menu.addItem(.separator())
+
+        /// Prompts before deleting this pinboard while preserving clipboard history clips.
+        let deleteItem = NSMenuItem(
+            title: String(localized: "Delete Pinboard"),
+            action: #selector(handleDelete),
+            keyEquivalent: ""
+        )
+        deleteItem.target = self
+        menu.addItem(deleteItem)
+
+        // In unflipped AppKit view coordinates, `y = 0` is the tab's bottom edge, so `-contextMenuGap`
+        // places the menu's top-left corner cleanly below the navigation bar.
+        /// Anchor point below the tab's bottom-leading corner in local view coordinates.
+        let anchorInView = NSPoint(x: 0, y: -DesignTokens.Nav.contextMenuGap)
+        /// Anchor point translated into window coordinates.
+        let anchorInWindow = convert(anchorInView, to: nil)
+        /// Global screen coordinate aligning the menu's top-left corner cleanly below the tab.
+        let screenPoint = window?.convertPoint(toScreen: anchorInWindow) ?? NSEvent.mouseLocation
+        menu.popUp(positioning: nil, at: screenPoint, in: nil)
+    }
+
+    @objc private func handleEdit() {
+        /// Captured edit handler run after `NSMenu` finishes dismissing.
+        let action = onEdit
+        Task { @MainActor in
+            action?()
+        }
+    }
+
+    @objc private func handleDelete() {
+        /// Captured delete handler run after `NSMenu` finishes dismissing.
+        let action = onDelete
+        Task { @MainActor in
+            action?()
+        }
     }
 }
 

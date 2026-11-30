@@ -209,6 +209,18 @@ enum DesignTokens {
         static let activeFont: Font = .system(size: 13, weight: .medium)
         static let inactiveFont: Font = .system(size: 13, weight: .regular)
         static let dotSize: CGFloat = 8
+        /// Fixed square slot width shared by leading icons, pinboard dots, and ⌘ shortcut badges
+        /// so holding ⌘ swaps badges in place without shifting tab widths.
+        static let leadingSlotSize: CGFloat = 14
+        /// Square canvas size used when drawing colored pinboard dots in menus.
+        static let menuDotCanvasSize: CGFloat = 14
+        /// Vertical gap below a pinboard tab pill before anchoring its right-click context menu,
+        /// aligning the menu's top edge cleanly with the bottom of the navigation bar.
+        static let contextMenuGap: CGFloat = 8
+        /// Subtle tint opacity applied to an active vibrant pinboard tab in dark appearance.
+        static let coloredTabActiveOpacityDark: Double = 0.18
+        /// Subtle tint opacity applied to an active vibrant pinboard tab in light appearance.
+        static let coloredTabActiveOpacityLight: Double = 0.12
         static let searchIconSize: CGFloat = 16
         static let searchWidth: CGFloat = 260
         /// Narrowest the tab row gets before the search field gives way.
@@ -239,6 +251,28 @@ enum DesignTokens {
                 ? Color(white: 0.75)
                 : Color(white: 0.38)
         }
+    }
+
+    // MARK: - Pinboard Editor Popover
+
+    /// Shared geometry tokens for the compact pinboard create/edit popover anchored to the nav bar.
+    enum PinboardEditor {
+        /// Total width of the popover content area.
+        static let popoverWidth: CGFloat = 276
+        /// Inner content margin around the editor stack.
+        static let contentPadding: CGFloat = 14
+        /// Vertical spacing between name input, preset color row, and action buttons.
+        static let sectionSpacing: CGFloat = 12
+        /// Diameter of the live preview dot shown next to the name field.
+        static let previewDotSize: CGFloat = 10
+        /// Diameter of each selectable preset color swatch, leaving a crisp gap inside the selection ring.
+        static let swatchSize: CGFloat = 16
+        /// Outer bounding size of each swatch including its selection ring.
+        static let swatchSlotSize: CGFloat = 24
+        /// Stroke width of the selection ring drawn around the active color swatch.
+        static let swatchSelectionRingWidth: CGFloat = 2
+        /// Horizontal spacing between preset color swatches.
+        static let swatchSpacing: CGFloat = 4
     }
 
     // MARK: - Checkerboard

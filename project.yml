@@ -95,6 +95,7 @@ targets:
       - path: Popback/Services/ClipUndoStack.swift
       - path: Popback/Models/ClipboardItem.swift
       - path: Popback/Models/Pinboard.swift
+      - path: Popback/Utilities/PinboardColor.swift
       - path: Popback/Models/PinboardEntry.swift
       - path: Popback/Models/ContentType.swift
       - path: Popback/AppIdentity.swift

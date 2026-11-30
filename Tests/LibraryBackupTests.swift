@@ -56,6 +56,57 @@ final class LibraryBackupTests: XCTestCase {
         XCTAssertEqual(try target.mainContext.fetch(FetchDescriptor<ExcludedApp>()).map(\.bundleId), ["test.private"])
     }
 
+    func testRestorePreservesPinboardColorsAndSupportsLegacyBoardsWithoutColor() throws {
+        /// Source library containing colored and uncolored pinboards.
+        let source = try library()
+        /// Colored pinboard using an explicit preset token.
+        let terracottaBoard = Pinboard(name: "Snippets", displayOrder: 0, colorName: PinboardColor.terracotta.rawValue)
+        /// Second colored pinboard verifying multiple distinct presets survive round-trip.
+        let tealBoard = Pinboard(name: "Design", displayOrder: 1, colorName: PinboardColor.teal.rawValue)
+        /// Legacy-style board with `nil` colorName.
+        let defaultBoard = Pinboard(name: "Archive", displayOrder: 2)
+        source.mainContext.insert(terracottaBoard)
+        source.mainContext.insert(tealBoard)
+        source.mainContext.insert(defaultBoard)
+        try source.mainContext.save()
+
+        /// Exported archive containing `colorName` fields.
+        let encoded = try TransferService.exportDocument(context: source.mainContext)
+        /// Fresh destination library verifying exact color preservation.
+        let target = try library()
+        let result = try TransferService.importDocument(encoded, context: target.mainContext)
+        XCTAssertEqual(result.importedBoards, 3)
+
+        /// Restored boards sorted in display order.
+        let restored = try target.mainContext.fetch(
+            FetchDescriptor<Pinboard>(sortBy: [SortDescriptor(\.displayOrder)])
+        )
+        XCTAssertEqual(restored.map(\.colorName), ["terracotta", "teal", nil])
+        XCTAssertEqual(restored.map(\.color), [.terracotta, .teal, .graphite])
+
+        // Simulate a legacy v1 backup where pinboard objects predate the optional `colorName` key.
+        /// Raw JSON dictionary stripped of `colorName` inside `pinboards`.
+        var rawObject = try XCTUnwrap(try JSONSerialization.jsonObject(with: encoded) as? [String: Any])
+        var rawBoards = try XCTUnwrap(rawObject["pinboards"] as? [[String: Any]])
+        rawBoards = rawBoards.map { board in
+            var copy = board
+            copy.removeValue(forKey: "colorName")
+            return copy
+        }
+        rawObject["pinboards"] = rawBoards
+        /// Legacy JSON archive lacking `colorName`.
+        let legacyData = try JSONSerialization.data(withJSONObject: rawObject)
+
+        /// Separate library importing the legacy v1 archive.
+        let legacyTarget = try library()
+        let legacyResult = try TransferService.importDocument(legacyData, context: legacyTarget.mainContext)
+        XCTAssertEqual(legacyResult.importedBoards, 3)
+        let legacyBoards = try legacyTarget.mainContext.fetch(
+            FetchDescriptor<Pinboard>(sortBy: [SortDescriptor(\.displayOrder)])
+        )
+        XCTAssertEqual(legacyBoards.map(\.color), [.graphite, .graphite, .graphite])
+    }
+
     func testRejectsForeignMissingAndFutureFormatsBeforeMerging() throws {
         /// Populated library that an incompatible document must leave intact.
         let target = try library()
