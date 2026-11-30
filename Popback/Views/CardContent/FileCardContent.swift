@@ -125,39 +125,3 @@ private struct FileGroupCardContent: View {
         return indices
     }
 }
-
-/// Both previews expose the full selection, including paths for identically named files.
-@MainActor
-struct FileClipPreview: View {
-    /// The Finder selection represented by this card.
-    let item: ClipboardItem
-
-    var body: some View {
-        if let files = FileClip(data: item.rawData) {
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 10) {
-                    ForEach(files.urls.indices, id: \.self) { index in
-                        /// Keep Finder's original item order in the preview.
-                        let url = files.urls[index]
-                        HStack(spacing: 12) {
-                            Image(nsImage: NSWorkspace.shared.icon(forFile: url.path))
-                                .resizable()
-                                .frame(width: 32, height: 32)
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(verbatim: url.lastPathComponent)
-                                    .font(.headline)
-                                Text(verbatim: url.path)
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                                    .textSelection(.enabled)
-                            }
-                        }
-                    }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-            }
-        } else {
-            Text(verbatim: item.textContent ?? String(localized: "File"))
-        }
-    }
-}

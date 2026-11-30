@@ -17,8 +17,12 @@ final class PanelController {
     private var contentHost: NSView?
     private var contentContainer: PanelContentContainer?
     private var quickLookPanel: ClipboardQuickLookPanel?
-    private var quickLookItem: ClipboardItem?
-    private var quickLookZoom: ImageZoomController?
+    /// Persistent session backing the active Quick Look popover across card and file switches.
+    private var quickLookSession: QuickLookSession?
+    /// Whether Popback was activated for Quick Look so focus should be yielded back on panel dismissal.
+    private var appActivatedForQuickLook = false
+    /// Frontmost source application active before Quick Look activated Popback.
+    private var quickLookPreviousApp: NSRunningApplication?
     private(set) var isVisible: Bool = false
     /// The window is still visible while its content slides out.
     private var isHiding = false
@@ -31,6 +35,8 @@ final class PanelController {
     private var clickMonitor: Any?
     private var mouseMonitor: Any?
     private var scrollMonitor: Any?
+    /// Lightweight local monitor routing `.magnify` / `.smartMagnify` to Quick Look images while Quick Look is open.
+    private var quickLookGestureMonitor: Any?
     private var wheelTranslator = WheelScrollTranslation.Translator()
     private var keyMonitor: Any?
     private var flagsMonitor: Any?
@@ -323,6 +329,8 @@ final class PanelController {
         panel.makeFirstResponder(nil)
         onPanelWillHide?()
         hideQuickLook()
+        /// Source application being reactivated if Quick Look temporarily activated Popback.
+        let restoredApp = restoreAppAfterQuickLookIfNeeded()
 
         let panelHeight = panel.frame.height
 
@@ -336,6 +344,16 @@ final class PanelController {
             panel.orderOut(nil)
             self?.contentHost?.frame.origin.y = 0
             self?.isVisible = false
+            // Ensure WindowServer finishes switching focus back to the source app before Direct Paste `⌘V` fires.
+            if let restoredApp,
+               self?.hideCompletions.isEmpty == false,
+               NSWorkspace.shared.frontmostApplication?.processIdentifier != restoredApp.processIdentifier {
+                Task { @MainActor [weak self] in
+                    await Self.waitForFrontmostApplication(restoredApp)
+                    self?.finishHiding()
+                }
+                return
+            }
             self?.finishHiding()
         }
 
@@ -439,6 +457,10 @@ final class PanelController {
         panel.setFrame(frame, display: true)
         contentContainer?.sideInset = inset
         refitContent()
+        if let quickLookPanel, let quickLookSession, let visibleFrame = visiblePanelFrame {
+            quickLookPanel.setFrame(screenFrame, display: true)
+            quickLookSession.updateGeometry(screenFrame: screenFrame, visiblePanelFrame: visibleFrame)
+        }
     }
 
     // MARK: - Click Monitor (dismiss on outside click)
@@ -503,8 +525,12 @@ final class PanelController {
 
     // MARK: - Scroll Monitor (mouse wheel over the sideways card rows)
 
+    /// Synthesized trackpad zoom gestures intercepted while Quick Look is visible.
+    private static let quickLookZoomGestureMask: NSEvent.EventTypeMask = [.magnify, .smartMagnify]
+
     private func installScrollMonitor() {
         scrollMonitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { event in
+            /// Whether the sideways card row translated and consumed this wheel event.
             let handled: Bool = MainActor.assumeIsolated { [weak self] in
                 self?.translateWheelToHorizontalScroll(event) ?? false
             }
@@ -519,6 +545,56 @@ final class PanelController {
         }
     }
 
+    /// Installs a local trackpad zoom monitor scoped strictly to the Quick Look popover lifetime.
+    private func installQuickLookGestureMonitor() {
+        guard quickLookGestureMonitor == nil else { return }
+        quickLookGestureMonitor = NSEvent.addLocalMonitorForEvents(
+            matching: Self.quickLookZoomGestureMask
+        ) { event in
+            /// Whether the active Quick Look image zoom controller consumed this gesture.
+            let handled: Bool = MainActor.assumeIsolated { [weak self] in
+                self?.handleQuickLookGesture(event) ?? false
+            }
+            return handled ? nil : event
+        }
+    }
+
+    /// Tears down the Quick Look trackpad zoom monitor as soon as the popover closes.
+    private func removeQuickLookGestureMonitor() {
+        if let monitor = quickLookGestureMonitor {
+            NSEvent.removeMonitor(monitor)
+            quickLookGestureMonitor = nil
+        }
+    }
+
+    /// Routes trackpad pinch and two-finger double-tap gestures directly to the active Quick Look image
+    /// controller so zooming works even when the cursor rests on the card shelf after pressing Space,
+    /// while leaving gestures untouched for non-image previews (such as `PDFView`).
+    /// - Parameter event: Trackpad `.magnify` or `.smartMagnify` event.
+    /// - Returns: `true` when consumed by the active Quick Look image zoom controller.
+    private func handleQuickLookGesture(_ event: NSEvent) -> Bool {
+        guard isVisible,
+              let quickLookPanel,
+              let session = quickLookSession,
+              session.supportsZoom else { return false }
+
+        // Ignore gestures targeting unrelated Popback windows (such as Settings).
+        if let eventWindow = event.window,
+           eventWindow !== quickLookPanel,
+           eventWindow !== panel {
+            return false
+        }
+
+        switch event.type {
+        case .magnify:
+            return session.zoom.handleMagnify(event, in: quickLookPanel)
+        case .smartMagnify:
+            return session.zoom.handleSmartMagnify(event, in: quickLookPanel)
+        default:
+            return false
+        }
+    }
+
     /// Re-sends a mouse wheel as horizontal movement over a sideways card row.
     private func translateWheelToHorizontalScroll(_ event: NSEvent) -> Bool {
         guard isVisible,
@@ -526,9 +602,8 @@ final class PanelController {
               window === panel || window === quickLookPanel,
               let scrollView = horizontalScrollView(under: event, in: window) else { return false }
 
-        // Cmd/Option + wheel zooms a Quick Look image; leave it to the image view.
-        if scrollView is ZoomingImageScrollView,
-           !event.modifierFlags.intersection([.command, .option]).isEmpty {
+        // Quick Look images own all mouse wheel and trackpad scroll events directly (zoom or pan).
+        if scrollView is ZoomingImageScrollView {
             return false
         }
 
@@ -550,7 +625,9 @@ final class PanelController {
 
     private func horizontalScrollView(under event: NSEvent, in window: NSWindow) -> NSScrollView? {
         guard let contentView = window.contentView else { return nil }
-        let point = contentView.convert(event.locationInWindow, from: nil)
+        // `NSView.hitTest(_:)` expects coordinates in `contentView.superview`'s space, not `contentView`'s
+        // own space (important when `contentView` is a flipped `NSHostingView`).
+        let point = contentView.superview?.convert(event.locationInWindow, from: nil) ?? event.locationInWindow
         guard let hit = contentView.hitTest(point) else { return nil }
 
         var view: NSView? = hit
@@ -582,8 +659,9 @@ final class PanelController {
 
     private func eventHitsTextInput(_ event: NSEvent, in panel: NSPanel) -> Bool {
         guard let contentView = panel.contentView else { return false }
-        let locationInContent = contentView.convert(event.locationInWindow, from: nil)
-        guard let hitView = contentView.hitTest(locationInContent) else { return false }
+        /// Convert into `contentView.superview`'s coordinate space as required by `NSView.hitTest(_:)`.
+        let locationInSuperview = contentView.superview?.convert(event.locationInWindow, from: nil) ?? event.locationInWindow
+        guard let hitView = contentView.hitTest(locationInSuperview) else { return false }
 
         var view: NSView? = hitView
         while let current = view {
@@ -672,13 +750,15 @@ final class PanelController {
                 }
 
                 if self.quickLookPanel != nil {
-                    if isCommandOnly, keyCode == 14, let item = self.quickLookItem, AppState.canEdit(item) { // ⌘E
-                        self.appState?.editingClipID = item.id
+                    if isCommandOnly, keyCode == 14, let session = self.quickLookSession, AppState.canEdit(session.item) { // ⌘E
+                        session.editingDraft = session.item.textContent ?? ""
+                        self.appState?.editingClipID = session.item.id
                         return true
                     }
-                    if let zoom = self.quickLookZoom,
+                    if let session = self.quickLookSession,
+                       session.supportsZoom,
                        let action = ImageZoomController.action(keyCode: keyCode, modifiers: event.modifierFlags) {
-                        zoom.perform(action)
+                        session.zoom.perform(action)
                         return true
                     }
                     return self.processKey(keyCode)
@@ -929,8 +1009,22 @@ final class PanelController {
             }
             return true
 
+        case 125: // Down arrow - next file in File Group Quick Look
+            if let session = quickLookSession, session.isFileGroup {
+                session.selectNextFile()
+                return true
+            }
+            return false
+
+        case 126: // Up arrow - previous file in File Group Quick Look
+            if let session = quickLookSession, session.isFileGroup {
+                session.selectPreviousFile()
+                return true
+            }
+            return false
+
         case 36: // Return - paste
-            if let item = quickLookItem {
+            if let item = quickLookSession?.item {
                 appState.paste(item)
                 return true
             }
@@ -947,58 +1041,157 @@ final class PanelController {
 
     // MARK: - Clipboard Quick Look
 
+    /// Presents or updates the card-anchored Quick Look popover for `item`.
+    /// - Parameter item: Clipboard item to preview.
     private func showQuickLook(item: ClipboardItem) {
         guard let appState else { return }
 
         appState.selectForPreview(nil)
-        quickLookItem = item
 
+        /// Active screen hosting the history panel and Quick Look overlay.
         let screen = self.panel?.screen ?? activeScreen
+        /// Usable screen bounds covered by the transparent Quick Look overlay window.
         let screenFrame = screen.visibleFrame
+        /// Visible history panel frame (excluding shadow bands) used to align card anchors.
+        let resolvedPanelFrame = visiblePanelFrame ?? NSRect(
+            x: screenFrame.minX,
+            y: screenFrame.minY,
+            width: screenFrame.width,
+            height: baseHeight
+        )
 
-        let panel: ClipboardQuickLookPanel
-        if let existing = quickLookPanel {
-            panel = existing
-            panel.setFrame(screenFrame, display: false)
-        } else {
-            panel = ClipboardQuickLookPanel(contentRect: screenFrame)
-            quickLookPanel = panel
+        if let existingPanel = quickLookPanel, let existingSession = quickLookSession {
+            existingPanel.setFrame(screenFrame, display: false)
+            existingSession.update(
+                item: item,
+                screenFrame: screenFrame,
+                visiblePanelFrame: resolvedPanelFrame
+            )
+            existingPanel.orderFrontRegardless()
+            activateAppForQuickLookIfNeeded(targetPanel: existingPanel)
+            installQuickLookGestureMonitor()
+            return
         }
 
-        let zoom = ImageZoomController()
-        quickLookZoom = zoom
+        /// Persistent session reused as the user switches cards or files inside Quick Look.
+        let session = QuickLookSession(
+            item: item,
+            screenFrame: screenFrame,
+            visiblePanelFrame: resolvedPanelFrame
+        )
+        quickLookSession = session
 
-        panel.contentView = NSHostingView(
+        /// Transparent floating panel hosting the anchored popover and spotlight scrim.
+        let overlayPanel = ClipboardQuickLookPanel(contentRect: screenFrame)
+        quickLookPanel = overlayPanel
+
+        overlayPanel.contentView = NSHostingView(
             rootView: ClipboardQuickLookView(
-                item: item,
-                shelfHeight: baseHeight,
-                zoom: zoom,
+                session: session,
                 onClose: { [weak self] in
                     self?.hideQuickLook()
                 },
-                onPaste: { [weak appState] in
-                    appState?.paste(item)
+                onPaste: { [weak appState] selectedItem in
+                    appState?.paste(selectedItem)
+                },
+                onSelectItem: { [weak self] selectedItem in
+                    self?.selectQuickLookItem(selectedItem)
                 }
             )
             .environment(appState)
             .tint(DesignTokens.Brand.adaptiveAccent)
         )
 
-        panel.orderFrontRegardless()
-        panel.makeKey()
+        overlayPanel.orderFrontRegardless()
+        activateAppForQuickLookIfNeeded(targetPanel: overlayPanel)
+        installQuickLookGestureMonitor()
     }
 
+    /// Discards any saved source application before opening Popback's own Settings or System Settings.
+    func discardQuickLookPreviousApp() {
+        appActivatedForQuickLook = false
+        quickLookPreviousApp = nil
+    }
+
+    /// Activates Popback in WindowServer while Quick Look is visible so macOS synthesizes trackpad
+    /// `.magnify` / `.smartMagnify` gestures. Uses `NSRunningApplication.current.isActive` because
+    /// `NSApp.isActive` can report `true` for an accessory app even while another app owns WindowServer focus.
+    /// - Parameter targetPanel: Quick Look overlay panel being presented or updated.
+    private func activateAppForQuickLookIfNeeded(targetPanel: ClipboardQuickLookPanel) {
+        if !NSRunningApplication.current.isActive {
+            /// Currently frontmost source application to restore when the panel hides or pastes.
+            let frontmost = NSWorkspace.shared.frontmostApplication
+            if frontmost?.processIdentifier != ProcessInfo.processInfo.processIdentifier {
+                quickLookPreviousApp = frontmost
+            }
+            appActivatedForQuickLook = true
+            NSApp.activate(ignoringOtherApps: true)
+        }
+        targetPanel.makeKeyAndOrderFront(nil)
+    }
+
+    /// Restores focus to the source application if Quick Look temporarily activated Popback and
+    /// Popback is still the active process in WindowServer.
+    /// - Returns: The application asked to reactivate, or `nil` when no handoff was needed.
+    private func restoreAppAfterQuickLookIfNeeded() -> NSRunningApplication? {
+        guard appActivatedForQuickLook else {
+            quickLookPreviousApp = nil
+            return nil
+        }
+        appActivatedForQuickLook = false
+        /// Source application recorded before Quick Look activated Popback.
+        let previous = quickLookPreviousApp
+        quickLookPreviousApp = nil
+
+        // Do not pull focus back if the user already switched to another app (e.g., Reveal in Finder / Open).
+        guard NSRunningApplication.current.isActive else { return nil }
+        if let previous, !previous.isTerminated {
+            NSApp.yieldActivation(to: previous)
+            previous.activate()
+            return previous
+        }
+        NSApp.deactivate()
+        return nil
+    }
+
+    /// Waits briefly until `targetApp` becomes frontmost (capped at ~150 ms) so Direct Paste `⌘V`
+    /// always lands in the source app even when panel slide animations are disabled.
+    /// - Parameter targetApp: Source application that was just asked to reactivate.
+    private static func waitForFrontmostApplication(_ targetApp: NSRunningApplication) async {
+        /// Process identifier of the source application expected to regain frontmost status.
+        let targetPID = targetApp.processIdentifier
+        for _ in 0..<10 {
+            if NSWorkspace.shared.frontmostApplication?.processIdentifier == targetPID {
+                return
+            }
+            try? await Task.sleep(for: .milliseconds(15))
+        }
+    }
+
+    /// Switches Quick Look and the shelf selection to `item` (e.g., when clicking another card while previewing).
+    /// - Parameter item: Target clipboard item from the active tab.
+    private func selectQuickLookItem(_ item: ClipboardItem) {
+        guard let appState else { return }
+        if let idx = appState.currentFilteredItems.firstIndex(where: { $0.id == item.id }) {
+            appState.searchState.selectedIndex = idx
+        }
+        updateQuickLook(for: item)
+    }
+
+    /// Updates an already-open Quick Look popover to preview `item`.
+    /// - Parameter item: Next clipboard item to preview.
     private func updateQuickLook(for item: ClipboardItem) {
         guard quickLookPanel != nil else { return }
         showQuickLook(item: item)
     }
 
+    /// Dismisses the Quick Look popover and returns key focus to the history shelf.
     private func hideQuickLook() {
+        removeQuickLookGestureMonitor()
         appState?.editingClipID = nil
         quickLookPanel?.orderOut(nil)
         quickLookPanel = nil
-        quickLookItem = nil
-        quickLookZoom = nil
+        quickLookSession = nil
         panel?.makeKey()
     }
 

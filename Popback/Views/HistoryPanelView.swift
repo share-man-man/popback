@@ -86,6 +86,7 @@ struct HistoryPanelView: View {
                 .zIndex(10)
             }
         }
+        .coordinateSpace(name: DesignTokens.QuickLook.anchorCoordinateSpaceName)
         .animation(.easeOut(duration: 0.16), value: appState.panelToast)
         .animation(.easeOut(duration: 0.16), value: appState.directPastePermission.showsPanelBanner)
     }

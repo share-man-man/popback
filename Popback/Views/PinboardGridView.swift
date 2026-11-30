@@ -39,6 +39,14 @@ struct PinboardGridView: View {
                                     cardHeight: size.height
                                 )
                                 .id(entry.id)
+                                .onGeometryChange(for: CGRect.self) { proxy in
+                                    proxy.frame(in: .named(DesignTokens.QuickLook.anchorCoordinateSpaceName))
+                                } action: { frame in
+                                    appState.cardAnchors.update(frame: frame, for: item.id, in: .pinboard(pinboardId))
+                                }
+                                .onDisappear {
+                                    appState.cardAnchors.remove(itemID: item.id, in: .pinboard(pinboardId))
+                                }
                             }
                         }
                     }

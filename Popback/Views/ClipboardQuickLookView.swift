@@ -1,177 +1,251 @@
-import SwiftUI
 import AppKit
+import SwiftUI
 
+/// Anchored Quick Look popover displaying the specialized `ClipPreviewer` (or fallback previewer)
+/// directly above the selected card in the history/pinboard shelf.
 struct ClipboardQuickLookView: View {
-    let item: ClipboardItem
-    let shelfHeight: CGFloat
-    /// Renders the full-screen dimmed backdrop and speech-bubble pointer when `true`.
+    /// Active Quick Look session owning the current item, window frames, zoom, and file selection.
+    @Bindable var session: QuickLookSession
+    /// Previewer registry resolving specialized card previewers with a default fallback.
+    let registry: ClipPreviewerRegistry
+    /// Renders the full-screen spotlight backdrop and card-anchored popover when `true`,
+    /// or the standalone embedded card surface when `false` (used by screenshot rendering).
     let showsBackdrop: Bool
+    /// Dismisses Quick Look.
     let onClose: () -> Void
-    let onPaste: () -> Void
-    @ObservedObject var zoom: ImageZoomController
+    /// Pastes the provided clipboard item.
+    let onPaste: (ClipboardItem) -> Void
+    /// Switches Quick Look directly to another visible card clicked in the shelf below.
+    let onSelectItem: ((ClipboardItem) -> Void)?
 
     @Environment(\.colorScheme) private var colorScheme
     @Environment(AppState.self) private var appState
-    @State private var draft = ""
 
-    private var isEditing: Bool { appState.editingClipID == item.id }
-    @State private var cachedImage: NSImage?
-    @State private var imageMetadata: (width: Int, height: Int)?
-    @State private var cachedCharCount: Int = 0
-    @State private var cachedIsCodeLike: Bool = false
-
+    /// Initializes an anchored or embedded Quick Look view backed by `session`.
+    /// - Parameters:
+    ///   - session: Live Quick Look session tracking the active clip and geometry.
+    ///   - registry: Previewer registry; defaults to `ClipPreviewerRegistry.shared`.
+    ///   - showsBackdrop: Whether to render the spotlight scrim and card-anchored bubble pointer.
+    ///   - onClose: Dismissal callback.
+    ///   - onPaste: Paste callback receiving the active clipboard item.
+    ///   - onSelectItem: Optional callback invoked when the user clicks a different visible card in the shelf.
     init(
-        item: ClipboardItem,
-        shelfHeight: CGFloat,
-        zoom: ImageZoomController,
+        session: QuickLookSession,
+        registry: ClipPreviewerRegistry = .shared,
         showsBackdrop: Bool = true,
         onClose: @escaping () -> Void,
-        onPaste: @escaping () -> Void
+        onPaste: @escaping (ClipboardItem) -> Void,
+        onSelectItem: ((ClipboardItem) -> Void)? = nil
     ) {
-        self.item = item
-        self.shelfHeight = shelfHeight
+        self.session = session
+        self.registry = registry
         self.showsBackdrop = showsBackdrop
-        self.zoom = zoom
         self.onClose = onClose
         self.onPaste = onPaste
-        // Decode up front so the bubble is sized to the image on the very first frame
-        // instead of flashing at full size and then shrinking.
-        _cachedImage = State(initialValue: item.contentType == .image ? NSImage(data: item.rawData) : nil)
+        self.onSelectItem = onSelectItem
+    }
+
+    /// Whether the currently previewed clip is in inline text-editing mode.
+    private var isEditing: Bool {
+        appState.editingClipID == session.item.id
     }
 
     var body: some View {
+        /// Specialized previewer matched for `session.item`, or `defaultPreviewer` as fallback.
+        let previewer = registry.previewer(for: session.item)
+        /// Context passed to the resolved previewer for toolbar accessories and body rendering.
+        let context = ClipPreviewContext(
+            item: session.item,
+            session: session,
+            appState: appState,
+            onClose: onClose,
+            onPaste: { onPaste(session.item) }
+        )
+
         Group {
             if showsBackdrop {
-                GeometryReader { geo in
-                    ZStack(alignment: .bottom) {
-                        Color.black.opacity(colorScheme == .dark ? 0.26 : 0.16)
-                            .ignoresSafeArea()
-                            .onTapGesture(perform: onClose)
-
-                        quickLookBubble(in: geo.size)
-                            .padding(.bottom, shelfHeight + 18)
-                            .transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .bottom)))
-                    }
-                }
+                anchoredOverlay(previewer: previewer, context: context)
             } else {
-                quickLookCardSurface
+                quickLookCardSurface(previewer: previewer, context: context)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background(Color(white: 0.145))
+                    .background(DesignTokens.QuickLook.standaloneSurfaceBackground)
                     .background(bubbleTint)
                     .environment(\.colorScheme, .dark)
             }
         }
-        .task(id: item.id) {
-            if item.contentType == .image {
-                let image = cachedImage ?? NSImage(data: item.rawData)
-                cachedImage = image
-                if let rep = image?.representations.first {
-                    imageMetadata = (rep.pixelsWide, rep.pixelsHigh)
-                }
-                cachedCharCount = 0
-                cachedIsCodeLike = false
-            } else {
-                cachedImage = nil
-                imageMetadata = nil
-
-                let text = item.textContent ?? ""
-                cachedCharCount = text.count
-                let sample = text.prefix(2000)
-                let codeKeywords = ["func ", "var ", "let ", "class ", "struct ", "import ", "def ", "return ", "if ", "for ", "{", "}"]
-                cachedIsCodeLike = codeKeywords.contains { sample.contains($0) }
-            }
-        }
     }
 
-    private static let toolbarHeight: CGFloat = 48
-    private static let footerHeight: CGFloat = 36
-    private static let minImageBubbleWidth: CGFloat = 520
-    private static let minImageBubbleHeight: CGFloat = 300
-
-    /// Text and other types keep the large fixed bubble. Images get a bubble shaped
-    /// like the image at its fitted size, so there is no dead checkerboard around it.
-    private func bubbleSize(in size: CGSize) -> CGSize {
-        let maxWidth = min(size.width * 0.72, 1080)
-        let availableHeight = max(size.height - shelfHeight - 68, 360)
-        let maxHeight = min(max(availableHeight * 0.86, 360), 720)
-
-        guard item.contentType == .image,
-              let image = cachedImage,
-              image.size.width > 0, image.size.height > 0 else {
-            return CGSize(width: maxWidth, height: maxHeight)
-        }
-
-        let chrome = Self.toolbarHeight + Self.footerHeight + 2
-        let margin = ZoomingImageScrollView.fitMargin * 2
-        let maxContent = CGSize(width: maxWidth - margin, height: maxHeight - chrome - margin)
-        let scale = min(1, maxContent.width / image.size.width, maxContent.height / image.size.height)
-        let width = image.size.width * scale + margin
-        let height = image.size.height * scale + margin + chrome
-        return CGSize(
-            width: min(max(width, Self.minImageBubbleWidth), maxWidth),
-            height: min(max(height, Self.minImageBubbleHeight), maxHeight)
-        )
-    }
-
-    /// Shared toolbar, preview body, and metadata footer inside the Quick Look surface.
-    private var quickLookCardSurface: some View {
-        VStack(spacing: 0) {
-            toolbar
-            Divider().opacity(0.35)
-            content
-            Divider().opacity(0.35)
-            footer
-        }
-    }
-
-    private func quickLookBubble(in size: CGSize) -> some View {
-        let bubble = bubbleSize(in: size)
-
-        return VStack(spacing: 0) {
-            quickLookCardSurface
-            .frame(width: bubble.width, height: bubble.height)
-            .background(.regularMaterial)
-            .background(bubbleTint)
-            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .strokeBorder(borderColor, lineWidth: 0.75)
+    /// Full-screen overlay anchoring the popover directly above the active card with a spotlight cutout.
+    /// - Parameters:
+    ///   - previewer: Resolved previewer for `session.item`.
+    ///   - context: Active preview context.
+    private func anchoredOverlay(previewer: any ClipPreviewer, context: ClipPreviewContext) -> some View {
+        GeometryReader { geo in
+            /// Effective screen frame used for AppKit-to-SwiftUI coordinate conversion.
+            let screenFrame = session.screenFrame.width > 0
+                ? session.screenFrame
+                : CGRect(origin: .zero, size: geo.size)
+            /// Visible history panel rectangle in overlay top-down coordinates.
+            let panelRect = QuickLookPlacement.panelRectInOverlay(
+                visiblePanelFrame: session.visiblePanelFrame,
+                screenFrame: screenFrame
             )
-            .shadow(color: .black.opacity(0.22), radius: 28, y: 10)
-            .shadow(color: .black.opacity(0.08), radius: 6, y: 2)
+            /// Live card frames for the currently active tab.
+            let tabFrames = appState.cardAnchors.frames(in: appState.selectedTab)
+            /// Overlay rectangle of the currently previewed card, if visible on screen.
+            let cardRect = tabFrames[session.item.id].map {
+                QuickLookPlacement.cardRectInOverlay(cardFrameInPanel: $0, panelRect: panelRect)
+            }
+            /// Maximum bubble dimensions available above the card/panel.
+            let maxSize = QuickLookPlacement.maxBubbleSize(
+                canvasSize: geo.size,
+                panelRect: panelRect,
+                cardRect: cardRect
+            )
+            /// Preferred size requested by the resolved specialized or fallback previewer.
+            let preferred = previewer.preferredSize(for: session.item, session: session, maxSize: maxSize)
+            /// Final anchored geometry for the popover, sliding pointer, and card spotlight.
+            let placement = QuickLookPlacement.compute(
+                canvasSize: geo.size,
+                panelRect: panelRect,
+                cardRect: cardRect,
+                preferredSize: preferred
+            )
+            /// Unified continuous bubble-plus-pointer shape eliminating border seams.
+            let bubbleShape = PopoverBubbleShape(
+                cornerRadius: DesignTokens.QuickLook.cornerRadius,
+                pointerCenterX: placement.pointerCenterX,
+                pointerWidth: DesignTokens.QuickLook.pointerWidth,
+                pointerHeight: placement.showsPointer ? DesignTokens.QuickLook.pointerHeight : 0,
+                pointerTipRadius: DesignTokens.QuickLook.pointerTipRadius
+            )
+            /// Bounding rectangle enclosing the bubble body and downward pointer.
+            let totalFrame = placement.totalFrame
 
-            BubblePointer()
-                .fill(bubblePointerFill)
-                .frame(width: 32, height: 14)
-                .overlay(
-                    BubblePointer()
-                        .stroke(borderColor, lineWidth: 0.75)
+            ZStack(alignment: .topLeading) {
+                // Dimmed scrim with a crisp spotlight cutout around the previewed card.
+                SpotlightBackdropShape(
+                    spotlightRect: placement.spotlightRect,
+                    cornerRadius: DesignTokens.Card.cornerRadius + 1
                 )
-                .offset(y: -1)
+                .fill(
+                    Color.black.opacity(
+                        colorScheme == .dark
+                            ? DesignTokens.QuickLook.backdropOpacityDark
+                            : DesignTokens.QuickLook.backdropOpacityLight
+                    ),
+                    style: FillStyle(eoFill: true)
+                )
+                .contentShape(Rectangle())
+                .onTapGesture(coordinateSpace: .local) { location in
+                    handleBackdropTap(at: location, tabFrames: tabFrames, panelRect: panelRect)
+                }
+
+                // Anchored popover bubble hovering right above the active card.
+                VStack(spacing: 0) {
+                    quickLookCardSurface(previewer: previewer, context: context)
+                        .frame(width: placement.bubbleFrame.width, height: placement.bubbleFrame.height)
+
+                    if placement.showsPointer {
+                        Color.clear
+                            .frame(height: DesignTokens.QuickLook.pointerHeight)
+                    }
+                }
+                .frame(width: totalFrame.width, height: totalFrame.height)
+                .background {
+                    // Absorb clicks on empty bubble padding so they never dismiss Quick Look.
+                    Color.clear
+                        .background(.regularMaterial)
+                        .background(bubbleTint)
+                        .contentShape(bubbleShape)
+                        .onTapGesture {}
+                }
+                .clipShape(bubbleShape)
+                .overlay(
+                    bubbleShape.stroke(borderColor, lineWidth: 0.75)
+                )
+                .shadow(color: .black.opacity(0.28), radius: 26, y: 10)
+                .shadow(color: .black.opacity(0.10), radius: 6, y: 2)
+                .environment(\.colorScheme, .dark)
+                .position(x: totalFrame.midX, y: totalFrame.midY)
+                .animation(
+                    .easeOut(duration: DesignTokens.QuickLook.anchorTransitionDuration),
+                    value: placement
+                )
+            }
+            .frame(width: geo.size.width, height: geo.size.height)
         }
-        .environment(\.colorScheme, .dark)
-        .onTapGesture { }
     }
 
-    private var toolbar: some View {
-        // Quick Look shares the card's accent, including custom colors that blend into its dark toolbar.
+    /// Handles taps outside the preview bubble: clicking another visible card switches the preview,
+    /// while clicking anywhere else (or the currently previewed card) dismisses Quick Look.
+    /// - Parameters:
+    ///   - location: Tap point in overlay top-down coordinates.
+    ///   - tabFrames: Live card frames for the active tab in panel coordinates.
+    ///   - panelRect: Visible history panel rectangle in overlay coordinates.
+    private func handleBackdropTap(
+        at location: CGPoint,
+        tabFrames: [UUID: CGRect],
+        panelRect: CGRect
+    ) {
+        if let onSelectItem,
+           let tappedID = QuickLookPlacement.hitTestCard(
+               at: location,
+               cardFramesInPanel: tabFrames,
+               panelRect: panelRect
+           ),
+           tappedID != session.item.id,
+           let tappedItem = appState.currentFilteredItems.first(where: { $0.id == tappedID }) {
+            onSelectItem(tappedItem)
+            return
+        }
+        onClose()
+    }
+
+    /// Shared toolbar, previewer body, and metadata footer hosted inside the Quick Look surface.
+    /// - Parameters:
+    ///   - previewer: Resolved `ClipPreviewer` for `session.item`.
+    ///   - context: Active preview context.
+    private func quickLookCardSurface(
+        previewer: any ClipPreviewer,
+        context: ClipPreviewContext
+    ) -> some View {
+        VStack(spacing: 0) {
+            toolbar(previewer: previewer, context: context)
+            Divider().opacity(0.35)
+            previewer.makeContentView(context: context)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(contentBackground)
+            Divider().opacity(0.35)
+            footer(previewer: previewer)
+        }
+    }
+
+    /// Top preview toolbar hosting close button, type badge, source app, previewer accessories, and Paste action.
+    /// - Parameters:
+    ///   - previewer: Resolved `ClipPreviewer` for `session.item`.
+    ///   - context: Active preview context.
+    private func toolbar(previewer: any ClipPreviewer, context: ClipPreviewContext) -> some View {
+        /// Active clipboard item.
+        let item = session.item
+        /// Header colors shared with the card shelf.
         let colors = appState.cardColors.header(for: item.contentType, itemColor: item.textContent)
-        /// Custom accents get a badge so the label retains the card's text contrast.
+        /// Custom user-configured accent receives a pill badge to guarantee legibility.
         let isCustom = appState.cardColors[item.contentType] != nil
 
         return HStack(spacing: 10) {
             Button(action: onClose) {
                 Image(systemName: "xmark.circle.fill")
-                    .font(.system(size: 18))
+                    .font(.system(size: 17))
                     .foregroundStyle(.secondary.opacity(0.75))
             }
             .buttonStyle(.plain)
             .help("Close")
 
             HStack(spacing: 6) {
-                Image(systemName: item.contentType.systemImage)
+                Image(systemName: previewer.typeSystemImage(for: item))
                     .font(.system(size: 12, weight: .semibold))
-                Text(item.userTitle ?? item.contentType.displayName)
+                Text(item.userTitle ?? previewer.typeTitle(for: item))
                     .font(.system(size: 13, weight: .semibold))
                     .lineLimit(1)
             }
@@ -183,340 +257,208 @@ struct ClipboardQuickLookView: View {
             if let appName = item.sourceAppName {
                 Text("·")
                     .foregroundStyle(.quaternary)
+
+                if let bundleId = item.sourceAppBundleId {
+                    Image(nsImage: AppIconProvider.icon(for: bundleId, size: 18))
+                        .resizable()
+                        .frame(width: 18, height: 18)
+                        .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
+                }
+
                 Text(appName)
-                    .font(.system(size: 13))
+                    .font(.system(size: 12.5))
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
-            }
-
-            Spacer()
-
-            if item.contentType == .image, cachedImage != nil {
-                zoomControls
-            }
-
-            if let bundleId = item.sourceAppBundleId {
-                Image(nsImage: AppIconProvider.icon(for: bundleId, size: 24))
+            } else if let bundleId = item.sourceAppBundleId {
+                Image(nsImage: AppIconProvider.icon(for: bundleId, size: 18))
                     .resizable()
-                    .frame(width: 24, height: 24)
-                    .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
+                    .frame(width: 18, height: 18)
+                    .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
             }
 
-            if isEditing {
-                editButtons
-            } else {
-            if AppState.canEdit(item) {
+            Spacer(minLength: 8)
+
+            if let accessory = previewer.makeToolbarAccessory(context: context) {
+                accessory
+            }
+
+            if !isEditing {
                 Button {
-                    appState.editingClipID = item.id
+                    onPaste(item)
                 } label: {
-                    Image(systemName: "pencil")
-                        .font(.system(size: 13, weight: .medium))
-                        .frame(width: 28, height: 28)
-                        .background(Color.primary.opacity(0.08))
-                        .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+                    HStack(spacing: 5) {
+                        Image(systemName: "doc.on.clipboard")
+                            .font(.system(size: 11, weight: .medium))
+                        Text("Paste")
+                            .font(.system(size: 12, weight: .semibold))
+                    }
+                    .padding(.horizontal, 12)
+                    .frame(height: 28)
+                    .background(DesignTokens.Brand.darkModeAccent.opacity(0.16))
+                    .foregroundStyle(DesignTokens.Brand.darkModeAccent)
+                    .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
                 }
                 .buttonStyle(.plain)
-                .help("Edit Text (\u{2318}E)")
-            }
-
-            Button(action: onPaste) {
-                HStack(spacing: 5) {
-                    Image(systemName: "doc.on.clipboard")
-                        .font(.system(size: 11, weight: .medium))
-                    Text("Paste")
-                        .font(.system(size: 12, weight: .semibold))
-                }
-                .padding(.horizontal, 12)
-                .frame(height: 28)
-                .background(DesignTokens.Brand.darkModeAccent.opacity(0.16))
-                .foregroundStyle(DesignTokens.Brand.darkModeAccent)
-                .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
-            }
-            .buttonStyle(.plain)
             }
         }
-        .padding(.horizontal, 16)
-        .frame(height: Self.toolbarHeight)
+        .padding(.horizontal, 14)
+        .frame(height: DesignTokens.QuickLook.toolbarHeight)
     }
 
-    private var zoomControls: some View {
-        HStack(spacing: 0) {
-            zoomButton(systemImage: "minus", help: "Zoom Out (⌘-)", enabled: zoom.canZoomOut) {
-                zoom.perform(.zoomOut)
-            }
+    /// Bottom metadata bar showing previewer-specific facts, relative copy time, and resolved type title.
+    /// - Parameter previewer: Resolved `ClipPreviewer` for `session.item`.
+    private func footer(previewer: any ClipPreviewer) -> some View {
+        /// Active clipboard item.
+        let item = session.item
 
-            Button {
-                zoom.toggleFitAndActualSize()
-            } label: {
-                Text(zoom.isFitted ? String(localized: "Fit") : "\(Int((zoom.magnification * 100).rounded()))%")
-                    .font(.system(size: 11, weight: .medium).monospacedDigit())
-                    .frame(width: 44, height: 26)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .foregroundStyle(.secondary)
-            .help(zoom.isFitted
-                ? String(localized: "Actual Size (double-click image)")
-                : String(localized: "Fit to Window (⌘0)"))
-
-            zoomButton(systemImage: "plus", help: "Zoom In (⌘+)", enabled: zoom.canZoomIn) {
-                zoom.perform(.zoomIn)
-            }
-        }
-        .background(toolbarButtonBackground)
-        .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
-    }
-
-    private func zoomButton(systemImage: String, help: LocalizedStringKey, enabled: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Image(systemName: systemImage)
-                .font(.system(size: 11, weight: .semibold))
-                .frame(width: 26, height: 26)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .foregroundStyle(.secondary)
-        .opacity(enabled ? 1 : 0.35)
-        .disabled(!enabled)
-        .help(help)
-    }
-
-    @ViewBuilder
-    private var content: some View {
-        switch item.contentType {
-        case .plainText, .richText, .html, .unknown:
-            textContent
-        case .image:
-            imageContent
-        case .url:
-            urlContent
-        case .fileURL:
-            fileContent
-        case .color:
-            colorContent
-        }
-    }
-
-    @ViewBuilder
-    private var textContent: some View {
-        Group {
-            if isEditing {
-                EditableTextView(text: $draft, isMonospaced: cachedIsCodeLike, fontSize: 14, lineSpacing: 5)
-            } else {
-                SelectableTextView(
-                    text: item.textContent ?? "...",
-                    isMonospaced: cachedIsCodeLike,
-                    fontSize: 14,
-                    lineSpacing: 5
-                )
-            }
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(contentBackground)
-        .task(id: isEditing) {
-            if isEditing { draft = item.textContent ?? "" }
-        }
-    }
-
-    private var canSave: Bool {
-        draft != (item.textContent ?? "") && !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-    }
-
-    @ViewBuilder
-    private var editButtons: some View {
-        Button("Cancel") { appState.cancelEdit() }
-            .buttonStyle(.plain)
-            .font(.system(size: 12, weight: .medium))
-            .foregroundStyle(.secondary)
-            .padding(.horizontal, 10)
-            .frame(height: 28)
-
-        Button {
-            appState.saveEdit(item, text: draft)
-        } label: {
-            Text("Save")
-                .font(.system(size: 12, weight: .semibold))
-                .padding(.horizontal, 14)
-                .frame(height: 28)
-                .background(DesignTokens.Brand.darkModeAccent.opacity(canSave ? 0.92 : 0.25))
-                .foregroundStyle(.white.opacity(canSave ? 1 : 0.5))
-                .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
-        }
-        .buttonStyle(.plain)
-        .disabled(!canSave)
-        .keyboardShortcut("s", modifiers: .command)
-        .help("Save (\u{2318}S)")
-    }
-
-    private var imageContent: some View {
-        Group {
-            if let cachedImage {
-                ZoomableImageView(image: cachedImage, controller: zoom)
-            } else {
-                placeholder(systemImage: "photo", text: "Unable to load image")
-            }
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(contentBackground)
-        .clipped()
-    }
-
-    private var urlContent: some View {
-        let urlString = item.textContent ?? ""
-        let url = URL(string: urlString)
-        let domain = url?.host ?? urlString
-
-        return VStack(alignment: .leading, spacing: 16) {
-            HStack(spacing: 14) {
-                iconTile(systemImage: "globe", tint: .teal)
-
-                VStack(alignment: .leading, spacing: 5) {
-                    Text(domain)
-                        .font(.system(size: 20, weight: .semibold))
-                        .foregroundStyle(.primary)
-                        .lineLimit(1)
-
-                    Text(urlString)
-                        .font(.system(size: 13, design: .monospaced))
-                        .foregroundStyle(.secondary)
-                        .lineLimit(4)
-                        .textSelection(.enabled)
-                }
-            }
-
-            Spacer()
-        }
-        .padding(22)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(contentBackground)
-    }
-
-    private var fileContent: some View {
-        FileClipPreview(item: item)
-            .padding(22)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .background(contentBackground)
-    }
-
-    private var colorContent: some View {
-        let color = Color(hex: item.textContent ?? "") ?? .gray
-
-        return VStack(spacing: 16) {
-            RoundedRectangle(cornerRadius: 18, style: .continuous)
-                .fill(color)
-                .overlay(
-                    RoundedRectangle(cornerRadius: 18, style: .continuous)
-                        .strokeBorder(borderColor, lineWidth: 1)
-                )
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-
-            Text(item.textContent ?? String(localized: "Color"))
-                .font(.system(size: 18, weight: .semibold, design: .monospaced))
-                .textSelection(.enabled)
-        }
-        .padding(22)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(contentBackground)
-    }
-
-    private var footer: some View {
-        HStack(spacing: 10) {
+        return HStack(spacing: 8) {
             if isEditing {
                 Text("Editing. \u{2318}S saves, Esc cancels. The change shows everywhere this clip is pinned.")
+                    .lineLimit(1)
             } else {
-            Text(primaryMetadata)
+                Text(previewer.footerMetadata(for: item, session: session))
+                    .lineLimit(1)
+                    .truncationMode(.middle)
 
-            Text("·")
-                .foregroundStyle(.quaternary)
+                Text("·")
+                    .foregroundStyle(.quaternary)
 
-            Text(RelativeTimeFormatter.string(for: item.copiedAt))
+                Text(RelativeTimeFormatter.string(for: item.copiedAt))
+                    .fixedSize()
 
-            Spacer()
+                Spacer(minLength: 8)
 
-            Text(item.contentType.displayName)
+                Text(previewer.typeTitle(for: item))
+                    .fixedSize()
             }
         }
-        .font(.system(size: 12, weight: .medium))
+        .font(.system(size: 11.5, weight: .medium))
         .foregroundStyle(.secondary)
-        .padding(.horizontal, 16)
-        .frame(height: Self.footerHeight)
+        .padding(.horizontal, 14)
+        .frame(height: DesignTokens.QuickLook.footerHeight)
     }
 
-    private func placeholder(systemImage: String, text: LocalizedStringKey) -> some View {
-        VStack(spacing: 8) {
-            Image(systemName: systemImage)
-                .font(.system(size: 34))
-                .foregroundStyle(.tertiary)
-            Text(text)
-                .font(.system(size: 12))
-                .foregroundStyle(.tertiary)
-        }
-    }
-
-    private func iconTile(systemImage: String, tint: Color) -> some View {
-        ZStack {
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .fill(tint.opacity(0.12))
-                .frame(width: 64, height: 64)
-            Image(systemName: systemImage)
-                .font(.system(size: 28, weight: .medium))
-                .foregroundStyle(tint)
-        }
-    }
-
-    private var primaryMetadata: String {
-        switch item.contentType {
-        case .plainText, .richText, .html, .unknown:
-            return String(localized: "\(cachedCharCount) chars")
-        case .image:
-            if let imageMetadata {
-                return "\(imageMetadata.width) x \(imageMetadata.height) · \(fileSizeText)"
-            }
-            return fileSizeText
-        case .url:
-            return String(localized: "URL")
-        case .fileURL:
-            return String(localized: "File")
-        case .color:
-            return item.textContent ?? String(localized: "Color")
-        }
-    }
-
-    private var fileSizeText: String {
-        let kb = item.rawData.count / 1024
-        if kb >= 1024 {
-            return "\(String(format: "%.1f", Double(kb) / 1024))MB"
-        }
-        return "\(kb)KB"
-    }
-
+    /// Hairline stroke framing the popover perimeter.
     private var borderColor: Color {
-        colorScheme == .dark ? Color.white.opacity(0.11) : Color.white.opacity(0.10)
+        Color.white.opacity(colorScheme == .dark ? 0.13 : 0.12)
     }
 
-    private var toolbarButtonBackground: Color {
-        colorScheme == .dark ? Color.white.opacity(0.08) : Color.white.opacity(0.08)
-    }
-
+    /// Subtle dark backdrop under the preview body inside the bubble.
     private var contentBackground: Color {
-        colorScheme == .dark ? Color.black.opacity(0.08) : Color.black.opacity(0.18)
+        colorScheme == .dark ? Color.black.opacity(0.10) : Color.black.opacity(0.18)
     }
 
+    /// Dark frosted glass tint harmonizing the Quick Look bubble across light and dark desktops.
     private var bubbleTint: Color {
-        colorScheme == .dark ? Color.black.opacity(0.06) : Color.black.opacity(0.24)
-    }
-
-    private var bubblePointerFill: Color {
-        colorScheme == .dark ? Color(white: 0.16) : Color(white: 0.30)
+        colorScheme == .dark ? Color.black.opacity(0.12) : Color.black.opacity(0.30)
     }
 }
 
-private struct BubblePointer: Shape {
+/// Full-screen scrim shape with a rounded rectangular cutout spotlighting the anchored card.
+private struct SpotlightBackdropShape: Shape {
+    /// Visible rectangle of the anchored card left un-dimmed, or `nil` when no card anchor exists.
+    let spotlightRect: CGRect?
+    /// Corner radius matching the card's rounded border.
+    let cornerRadius: CGFloat
+
+    /// Builds an even-odd path spanning `rect` minus `spotlightRect`.
+    /// - Parameter rect: Full overlay rectangle.
     func path(in rect: CGRect) -> Path {
+        /// Outer path covering the entire screen overlay.
+        var path = Path(rect)
+        if let spotlight = spotlightRect {
+            /// Slightly expanded cutout so the card's selection ring stays completely bright.
+            let expanded = spotlight.insetBy(dx: -1.5, dy: -1.5)
+            path.addRoundedRect(in: expanded, cornerSize: CGSize(width: cornerRadius, height: cornerRadius))
+        }
+        return path
+    }
+}
+
+/// Unified popover bubble shape combining a rounded rectangle and an optional downward sliding pointer
+/// into a single continuous path with zero stroke seam.
+private struct PopoverBubbleShape: Shape {
+    /// Corner radius of the bubble rectangle.
+    var cornerRadius: CGFloat
+    /// Horizontal center of the downward pointer measured from `rect.minX`.
+    var pointerCenterX: CGFloat
+    /// Width of the pointer triangle base.
+    var pointerWidth: CGFloat
+    /// Height of the downward pointer (`0` omits the pointer cleanly).
+    var pointerHeight: CGFloat
+    /// Subtle rounding applied at the tip of the pointer.
+    var pointerTipRadius: CGFloat
+
+    /// Animates the sliding pointer position smoothly when switching between cards.
+    var animatableData: AnimatablePair<CGFloat, CGFloat> {
+        get { AnimatablePair(pointerCenterX, pointerHeight) }
+        set {
+            pointerCenterX = newValue.first
+            pointerHeight = newValue.second
+        }
+    }
+
+    /// Traces the continuous perimeter of the bubble body and its downward pointer.
+    /// - Parameter rect: Total bounding rectangle enclosing body and pointer.
+    func path(in rect: CGRect) -> Path {
+        /// Effective corner radius clamped to fit small rectangles.
+        let r = min(cornerRadius, rect.width / 2, max(0, (rect.height - pointerHeight) / 2))
+        /// Bottom Y coordinate of the rectangular bubble body.
+        let bodyBottom = rect.maxY - pointerHeight
+
         var path = Path()
-        path.move(to: CGPoint(x: rect.minX, y: rect.minY))
-        path.addLine(to: CGPoint(x: rect.midX, y: rect.maxY))
-        path.addLine(to: CGPoint(x: rect.maxX, y: rect.minY))
+        // Start along the top edge after the top-left corner.
+        path.move(to: CGPoint(x: rect.minX + r, y: rect.minY))
+        path.addLine(to: CGPoint(x: rect.maxX - r, y: rect.minY))
+        path.addArc(
+            center: CGPoint(x: rect.maxX - r, y: rect.minY + r),
+            radius: r,
+            startAngle: .degrees(-90),
+            endAngle: .degrees(0),
+            clockwise: false
+        )
+        path.addLine(to: CGPoint(x: rect.maxX, y: bodyBottom - r))
+        path.addArc(
+            center: CGPoint(x: rect.maxX - r, y: bodyBottom - r),
+            radius: r,
+            startAngle: .degrees(0),
+            endAngle: .degrees(90),
+            clockwise: false
+        )
+
+        if pointerHeight > 0.5, pointerWidth > 1 {
+            /// Half-width of the pointer base.
+            let halfW = pointerWidth / 2
+            /// Safe pointer center staying clear of bottom rounded corners.
+            let minX = rect.minX + r + halfW + 2
+            let maxX = rect.maxX - r - halfW - 2
+            let tipX = min(max(rect.minX + pointerCenterX, minX), max(minX, maxX))
+            /// Right and left base vertices of the downward triangle.
+            let rightBase = CGPoint(x: tipX + halfW, y: bodyBottom)
+            let tip = CGPoint(x: tipX, y: rect.maxY)
+            let leftBase = CGPoint(x: tipX - halfW, y: bodyBottom)
+
+            path.addLine(to: rightBase)
+            path.addArc(tangent1End: tip, tangent2End: leftBase, radius: pointerTipRadius)
+            path.addLine(to: leftBase)
+        }
+
+        path.addLine(to: CGPoint(x: rect.minX + r, y: bodyBottom))
+        path.addArc(
+            center: CGPoint(x: rect.minX + r, y: bodyBottom - r),
+            radius: r,
+            startAngle: .degrees(90),
+            endAngle: .degrees(180),
+            clockwise: false
+        )
+        path.addLine(to: CGPoint(x: rect.minX, y: rect.minY + r))
+        path.addArc(
+            center: CGPoint(x: rect.minX + r, y: rect.minY + r),
+            radius: r,
+            startAngle: .degrees(180),
+            endAngle: .degrees(270),
+            clockwise: false
+        )
         path.closeSubpath()
         return path
     }

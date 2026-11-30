@@ -44,6 +44,14 @@ struct CardGridView: View {
                                 }
                             )
                             .id(item.id)
+                            .onGeometryChange(for: CGRect.self) { proxy in
+                                proxy.frame(in: .named(DesignTokens.QuickLook.anchorCoordinateSpaceName))
+                            } action: { frame in
+                                appState.cardAnchors.update(frame: frame, for: item.id, in: .history)
+                            }
+                            .onDisappear {
+                                appState.cardAnchors.remove(itemID: item.id, in: .history)
+                            }
                         }
                     }
                     .onChange(of: appState.searchState.selectedIndex) { _, newIndex in

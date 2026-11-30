@@ -135,14 +135,14 @@ enum DebugScreenshotRenderer {
         )
 
         // 3. Render Quick Look screenshot (Dark mode, 900x520 @2x).
-        /// Embedded Quick Look card surface without dimmed backdrop or speech pointer.
+        /// Embedded Quick Look session without dimmed backdrop or speech pointer.
+        let quickLookSession = QuickLookSession(item: quickLookItem)
+        /// Embedded Quick Look card surface rendered directly for onboarding assets.
         let quickLookView = ClipboardQuickLookView(
-            item: quickLookItem,
-            shelfHeight: 0,
-            zoom: ImageZoomController(),
+            session: quickLookSession,
             showsBackdrop: false,
             onClose: {},
-            onPaste: {}
+            onPaste: { _ in }
         )
         .environment(appState)
         .environment(\.locale, Spec.locale)

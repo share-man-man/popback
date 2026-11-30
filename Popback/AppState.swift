@@ -20,6 +20,8 @@ final class AppState {
     let pasteService = PasteService()
     let panelController = PanelController()
     let searchState = SearchState()
+    /// Isolated live card-frame store read by Quick Look to anchor above the target card.
+    let cardAnchors = CardAnchorStore()
     /// Live card color preferences for settings and every panel hosting view.
     let cardColors: CardColors
 
@@ -190,6 +192,7 @@ final class AppState {
             DirectPaste.openAccessibilitySettingsWithPrompt()
         }
         if panelController.isVisible {
+            panelController.discardQuickLookPreviousApp()
             hidePanel(then: open)
         } else {
             open()
@@ -206,6 +209,7 @@ final class AppState {
         if touchesClips {
             clipQueue.stop()
             clipUndo.clear()
+            cardAnchors.clear()
             previewItem = nil
             editingClipID = nil
             searchState.reset()
@@ -289,6 +293,7 @@ final class AppState {
     private func resetTransientClipUIState() {
         clipQueue.stop()
         clipUndo.clear()
+        cardAnchors.clear()
         previewItem = nil
         editingClipID = nil
         searchState.reset()
@@ -417,6 +422,7 @@ final class AppState {
             SettingsWindowFront.bring()
         }
         if panelController.isVisible {
+            panelController.discardQuickLookPreviousApp()
             hidePanel(then: open)
         } else {
             open()
