@@ -1,25 +1,44 @@
-// Modified for Popback on 2026-11-27. SPDX-License-Identifier: GPL-3.0-only
+// Modified for Popback on 2026-11-30. SPDX-License-Identifier: GPL-3.0-only
 import AppKit
 import ApplicationServices
 
 /// Optional "paste into the active app": after a clip is copied and the panel
-/// closes, Popback presses ⌘V for the user. Off by default. Posting a key
+/// closes, Popback presses ⌘V for the user. On by default. Posting a key
 /// event needs Accessibility permission, and without it the clip is only
 /// copied, exactly as when the setting is off.
 @MainActor
 enum DirectPaste {
+    /// UserDefaults key for Settings > Pasting > Paste into the Active App. Missing means on.
     nonisolated static let enabledDefaultsKey = "pasteIntoActiveApp"
+    /// Whether Direct Paste is enabled before the user changes the setting.
+    nonisolated static let enabledByDefault = true
 
     /// Stamped on the ⌘V events Popback posts, so they can be told apart from
     /// the user's own ⌘V.
     nonisolated static let syntheticEventMarker: Int64 = 0x506F_7062_6163_6B // "Popback"
 
     static var isEnabled: Bool {
-        UserDefaults.standard.bool(forKey: enabledDefaultsKey)
+        isEnabled(in: .standard)
     }
 
+    /// Reads whether Direct Paste is enabled from the given `UserDefaults` store.
+    /// - Parameter defaults: Preferences store to inspect.
+    nonisolated static func isEnabled(in defaults: UserDefaults) -> Bool {
+        defaults.object(forKey: enabledDefaultsKey) as? Bool ?? enabledByDefault
+    }
+
+    /// Persists the Direct Paste toggle to standard user defaults.
+    /// - Parameter enabled: Desired Direct Paste preference.
     static func setEnabled(_ enabled: Bool) {
-        UserDefaults.standard.set(enabled, forKey: enabledDefaultsKey)
+        setEnabled(enabled, in: .standard)
+    }
+
+    /// Persists the Direct Paste toggle into the given `UserDefaults` store.
+    /// - Parameters:
+    ///   - enabled: Desired Direct Paste preference.
+    ///   - defaults: Preferences store to update.
+    nonisolated static func setEnabled(_ enabled: Bool, in defaults: UserDefaults) {
+        defaults.set(enabled, forKey: enabledDefaultsKey)
     }
 
     /// Reads the Accessibility grant live. `CGPreflightPostEventAccess` kept

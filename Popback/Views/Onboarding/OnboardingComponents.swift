@@ -1,10 +1,12 @@
-// Modified for Popback on 2026-11-29. SPDX-License-Identifier: GPL-3.0-only
+// Modified for Popback on 2026-11-30. SPDX-License-Identifier: GPL-3.0-only
 import SwiftUI
 
 /// Visual tone for inline onboarding status banners.
 enum OnboardingNoticeTone {
     /// Neutral informational note using monochrome hierarchy.
     case info
+    /// Brand-tinted guidance prompting a recommended setup action.
+    case accent
     /// Warning or required-action prompt (system orange).
     case warning
     /// Positive confirmation state (system green).
@@ -15,6 +17,8 @@ enum OnboardingNoticeTone {
         switch self {
         case .info:
             return .secondary
+        case .accent:
+            return DesignTokens.Brand.adaptiveAccent
         case .warning:
             return .orange
         case .success:
@@ -145,7 +149,7 @@ struct OnboardingInlineNotice<Action: View>: View {
 
     /// Creates an inline notice strip.
     /// - Parameters:
-    ///   - tone: Semantic tint (`.info`, `.warning`, or `.success`).
+    ///   - tone: Semantic tint (`.info`, `.accent`, `.warning`, or `.success`).
     ///   - symbol: Leading SF Symbol name.
     ///   - title: Main status copy.
     ///   - detail: Optional second line of explanation.
@@ -164,12 +168,12 @@ struct OnboardingInlineNotice<Action: View>: View {
         self.action = action()
     }
 
-    /// Background fill keeping `.info` neutral monochrome while preserving semantic tints for alerts.
+    /// Background fill keeping `.info` neutral monochrome while preserving semantic tints for guidance and alerts.
     private var backgroundFill: Color {
         switch tone {
         case .info:
             return Color.primary.opacity(colorScheme == .dark ? 0.055 : 0.035)
-        case .warning, .success:
+        case .accent, .warning, .success:
             return tone.tint.opacity(colorScheme == .dark ? 0.13 : 0.075)
         }
     }
@@ -179,7 +183,7 @@ struct OnboardingInlineNotice<Action: View>: View {
         switch tone {
         case .info:
             return Color.primary.opacity(colorScheme == .dark ? 0.09 : 0.07)
-        case .warning, .success:
+        case .accent, .warning, .success:
             return tone.tint.opacity(colorScheme == .dark ? 0.28 : 0.20)
         }
     }

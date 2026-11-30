@@ -74,7 +74,7 @@ struct SetupStepView: View {
                 isOn: pasteIntoActiveAppBinding
             )
 
-            directPasteWarning
+            directPasteStatus
         }
     }
 
@@ -126,21 +126,33 @@ struct SetupStepView: View {
         }
     }
 
-    /// Warning banner shown only when Direct Paste is enabled without Accessibility permission.
+    /// Inline permission guidance when Direct Paste awaits Accessibility access,
+    /// transitioning to a green confirmation strip once granted.
     @ViewBuilder
-    private var directPasteWarning: some View {
-        if appState.directPastePermission.setupState == .needsPermission {
+    private var directPasteStatus: some View {
+        switch appState.directPastePermission.setupState {
+        case .needsPermission:
             OnboardingInlineNotice(
-                tone: .warning,
-                symbol: "exclamationmark.triangle.fill",
-                title: "Accessibility permission is off, so clips are only copied.",
+                tone: .accent,
+                symbol: "accessibility",
+                title: "Direct Paste Needs Accessibility Permission",
                 detail: "If \(Bundle.main.appName) isn't in the list, add it with the + button."
             ) {
-                actionPill(title: "Open Accessibility Settings\u{2026}", tint: .orange) {
+                actionPill(title: "Open Accessibility Settings\u{2026}", tint: DesignTokens.Brand.adaptiveAccent) {
                     DirectPaste.openAccessibilitySettingsWithPrompt()
                 }
             }
             .transition(.opacity)
+        case .ready:
+            OnboardingInlineNotice(
+                tone: .success,
+                symbol: "checkmark.circle.fill",
+                title: "Direct paste is ready",
+                detail: "Accessibility permission is on. Clicking a clip will paste it automatically."
+            )
+            .transition(.opacity)
+        case .disabled:
+            EmptyView()
         }
     }
 

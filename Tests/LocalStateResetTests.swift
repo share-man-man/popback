@@ -41,7 +41,7 @@ final class LocalStateResetTests: XCTestCase {
         ClipQueueWindowSize.save(CGSize(width: 340, height: 380), to: defaults)
 
         // Seed user preferences that must remain intact when `.preferences` is unchecked.
-        defaults.set(true, forKey: "pasteIntoActiveApp")
+        DirectPaste.setEnabled(false, in: defaults)
         defaults.set("Dark", forKey: "appTheme")
         defaults.set(500, forKey: "historyLimit")
         defaults.set(true, forKey: AppUpdateDefaults.autoCheckKey)
@@ -66,7 +66,7 @@ final class LocalStateResetTests: XCTestCase {
         XCTAssertTrue(FileManager.default.fileExists(atPath: tempDir.path))
 
         // User preferences untouched.
-        XCTAssertTrue(defaults.bool(forKey: "pasteIntoActiveApp"))
+        XCTAssertFalse(DirectPaste.isEnabled(in: defaults))
         XCTAssertEqual(defaults.string(forKey: "appTheme"), "Dark")
         XCTAssertEqual(defaults.integer(forKey: "historyLimit"), 500)
         XCTAssertTrue(defaults.bool(forKey: AppUpdateDefaults.autoCheckKey))
@@ -81,15 +81,16 @@ final class LocalStateResetTests: XCTestCase {
         var guide = DirectPastePermissionGuide()
         defaults.set(true, forKey: LocalStateReset.onboardingCompletedKey)
         ClipQueueWindowSize.save(CGSize(width: 340, height: 380), to: defaults)
-        defaults.set(true, forKey: "pasteIntoActiveApp")
+        DirectPaste.setEnabled(false, in: defaults)
         defaults.set("Dark", forKey: "appTheme")
         defaults.set(500, forKey: "historyLimit")
         defaults.set(true, forKey: AppUpdateDefaults.autoCheckKey)
 
         LocalStateReset.reset(options: [.preferences], guide: &guide, defaults: defaults)
 
-        // Preferences cleared.
-        XCTAssertNil(defaults.object(forKey: "pasteIntoActiveApp"))
+        // Preferences cleared and Direct Paste returns to its default enabled state.
+        XCTAssertNil(defaults.object(forKey: DirectPaste.enabledDefaultsKey))
+        XCTAssertTrue(DirectPaste.isEnabled(in: defaults))
         XCTAssertNil(defaults.object(forKey: "appTheme"))
         XCTAssertNil(defaults.object(forKey: "historyLimit"))
         XCTAssertNil(defaults.object(forKey: AppUpdateDefaults.autoCheckKey))

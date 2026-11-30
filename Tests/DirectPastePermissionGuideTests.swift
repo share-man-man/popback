@@ -1,7 +1,26 @@
-// Modified for Popback on 2026-11-29. SPDX-License-Identifier: GPL-3.0-only
+// Modified for Popback on 2026-11-30. SPDX-License-Identifier: GPL-3.0-only
 import XCTest
 
 final class DirectPastePermissionGuideTests: XCTestCase {
+    func testDirectPasteDefaultsToEnabledAndRespectsStoredOverride() throws {
+        /// Isolated UserDefaults suite avoiding any host preference mutation.
+        let suiteName = "io.github.share-man-man.popback.tests.\(UUID().uuidString)"
+        /// Ephemeral defaults store representing a fresh installation.
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        XCTAssertTrue(DirectPaste.enabledByDefault)
+        XCTAssertTrue(DirectPaste.isEnabled(in: defaults))
+
+        // Explicit user disable persists as false.
+        DirectPaste.setEnabled(false, in: defaults)
+        XCTAssertFalse(DirectPaste.isEnabled(in: defaults))
+
+        // Removing the stored preference restores the first-install default.
+        defaults.removeObject(forKey: DirectPaste.enabledDefaultsKey)
+        XCTAssertTrue(DirectPaste.isEnabled(in: defaults))
+    }
+
     func testSetupStateCoversDisabledNeedsPermissionAndReady() {
         XCTAssertEqual(DirectPasteSetupState(isEnabled: false, hasPermission: false), .disabled)
         XCTAssertEqual(DirectPasteSetupState(isEnabled: false, hasPermission: true), .disabled)
