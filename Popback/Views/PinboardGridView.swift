@@ -18,9 +18,21 @@ struct PinboardGridView: View {
         allPinboards.first { $0.id == pinboardId }
     }
 
+    /// Live pinboard entries whose link and backing clip are still attached to SwiftData.
+    private var liveOrderedEntries: [PinboardEntry] {
+        orderedEntries.filter { entry in
+            guard !entry.isDeleted, entry.modelContext != nil,
+                  let item = entry.clipboardItem else { return false }
+            return !item.isDeleted && item.modelContext != nil
+        }
+    }
+
     var body: some View {
+        /// Snapshot of live pinboard entries for this render pass so index access and `ForEach` stay aligned.
+        let visibleEntries = liveOrderedEntries
+
         Group {
-            if orderedEntries.isEmpty {
+            if visibleEntries.isEmpty {
                 PanelEmptyState(
                     title: "Empty Pinboard",
                     systemImage: "pin.slash",
@@ -29,7 +41,9 @@ struct PinboardGridView: View {
             } else {
                 ScrollViewReader { proxy in
                     PanelCardGrid { size in
-                        ForEach(Array(orderedEntries.enumerated()), id: \.element.id) { index, entry in
+                        // Key by SwiftData's `persistentModelID` so undoing a removed entry (which reuses `entry.id`)
+                        // always mounts with a fresh view identity.
+                        ForEach(Array(visibleEntries.enumerated()), id: \.element.persistentModelID) { index, entry in
                             if let item = entry.clipboardItem {
                                 cardView(
                                     entry: entry,
@@ -38,30 +52,36 @@ struct PinboardGridView: View {
                                     cardWidth: size.width,
                                     cardHeight: size.height
                                 )
-                                .id(entry.id)
                                 .onGeometryChange(for: CGRect.self) { proxy in
                                     proxy.frame(in: .named(DesignTokens.QuickLook.anchorCoordinateSpaceName))
                                 } action: { frame in
                                     appState.cardAnchors.update(frame: frame, for: item.id, in: .pinboard(pinboardId))
                                 }
                                 .onDisappear {
-                                    appState.cardAnchors.remove(itemID: item.id, in: .pinboard(pinboardId))
+                                    /// Skip removing the anchor when an undo already mounted a live replacement for the same clip UUID.
+                                    let hasLiveReplacement = liveOrderedEntries.contains { $0.clipboardItem?.id == item.id }
+                                    if !hasLiveReplacement {
+                                        appState.cardAnchors.remove(itemID: item.id, in: .pinboard(pinboardId))
+                                    }
                                 }
+                                .id(entry.persistentModelID)
                             }
                         }
                     }
                     .onChange(of: appState.searchState.selectedIndex) { _, newIndex in
-                        if let idx = newIndex, idx < orderedEntries.count {
+                        /// Live entries aligned with the updated selection index.
+                        let currentEntries = liveOrderedEntries
+                        if let idx = newIndex, idx < currentEntries.count {
                             withAnimation(.easeOut(duration: 0.15)) {
-                                proxy.scrollTo(orderedEntries[idx].id, anchor: .center)
+                                proxy.scrollTo(currentEntries[idx].persistentModelID, anchor: .center)
                             }
                         }
                     }
                     .onAppear {
-                        syncNavigationItems(orderedEntries.compactMap(\.clipboardItem))
+                        syncNavigationItems(liveOrderedEntries.compactMap(\.clipboardItem))
                     }
-                    .onChange(of: orderedEntries.count) { _, _ in
-                        syncNavigationItems(orderedEntries.compactMap(\.clipboardItem))
+                    .onChange(of: orderedEntries.map(\.persistentModelID)) { _, _ in
+                        syncNavigationItems(liveOrderedEntries.compactMap(\.clipboardItem))
                     }
                 }
             }
@@ -72,7 +92,7 @@ struct PinboardGridView: View {
         .onChange(of: appState.draggedClipboardItemID) { _, id in
             if id == nil { draggingEntry = nil }
         }
-        .onChange(of: pinboard?.entries.count) { _, _ in syncEntries() }
+        .onChange(of: pinboard?.entries.map(\.persistentModelID)) { _, _ in syncEntries() }
         .onChange(of: appState.panelPresentationID) { _, _ in
             if appState.selectedTab == .pinboard(pinboardId) {
                 syncEntries()
@@ -125,11 +145,17 @@ struct PinboardGridView: View {
         ))
     }
 
+    /// Refreshes ordered pinboard entries from SwiftData, comparing persistent IDs so restored entries with reused UUIDs always sync.
     private func syncEntries() {
+        /// Attached entries belonging to this pinboard ordered by display position.
         let current = (pinboard?.entries ?? [])
-            .filter { !$0.isDeleted && $0.clipboardItem != nil }
+            .filter { entry in
+                guard !entry.isDeleted, entry.modelContext != nil,
+                      let item = entry.clipboardItem else { return false }
+                return !item.isDeleted && item.modelContext != nil
+            }
             .sorted { $0.displayOrder < $1.displayOrder }
-        if orderedEntries.map(\.id) != current.map(\.id) {
+        if orderedEntries.map(\.persistentModelID) != current.map(\.persistentModelID) {
             orderedEntries = current
         }
         syncNavigationItems(current.compactMap(\.clipboardItem))

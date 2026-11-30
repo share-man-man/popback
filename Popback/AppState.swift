@@ -341,16 +341,43 @@ final class AppState {
 
     // MARK: - Deleting with undo (#45)
 
+    /// Deletes a clip from history, records an undo snapshot, and prunes cached navigation items immediately.
+    /// - Parameter item: Live `ClipboardItem` to delete.
     func deleteClip(_ item: ClipboardItem) {
-        guard let context = modelContainer?.mainContext else { return }
+        guard let context = modelContainer?.mainContext,
+              !item.isDeleted,
+              item.modelContext != nil else { return }
+        /// Persistent row identity captured before deletion so `currentFilteredItems` drops it immediately.
+        let deletedModelID = item.persistentModelID
         if hoveredClipID == item.id { hoveredClipID = nil }
-        clipUndo.deleteClip(item, in: context)
+        guard clipUndo.deleteClip(item, in: context) else { return }
+        // Keep keyboard navigation cache in sync before `@Query` delivers its next pass.
+        currentFilteredItems.removeAll {
+            $0.persistentModelID == deletedModelID || $0.isDeleted || $0.modelContext == nil
+        }
+        searchState.ensureSelection(itemCount: currentFilteredItems.count)
         showToast(String(localized: "Deleted. Press \u{2318}Z to undo."), systemImage: "trash")
     }
 
+    /// Removes a clip entry from a pinboard, records an undo snapshot, and prunes cached navigation items immediately.
+    /// - Parameter entry: Live `PinboardEntry` to remove.
     func removeFromPinboard(_ entry: PinboardEntry) {
-        guard let context = modelContainer?.mainContext else { return }
-        clipUndo.removeEntry(entry, in: context)
+        guard let context = modelContainer?.mainContext,
+              !entry.isDeleted,
+              entry.modelContext != nil else { return }
+        /// Persistent identity of the entry's backing clip for immediate pinboard navigation pruning.
+        let removedClipModelID = entry.clipboardItem?.persistentModelID
+        /// Identifier of the pinboard owning `entry`.
+        let entryPinboardID = entry.pinboard?.id
+        guard clipUndo.removeEntry(entry, in: context) else { return }
+        if let entryPinboardID,
+           selectedTab == .pinboard(entryPinboardID),
+           let removedClipModelID {
+            currentFilteredItems.removeAll {
+                $0.persistentModelID == removedClipModelID || $0.isDeleted || $0.modelContext == nil
+            }
+            searchState.ensureSelection(itemCount: currentFilteredItems.count)
+        }
         showToast(String(localized: "Removed from pinboard. Press \u{2318}Z to undo."), systemImage: "pin.slash")
     }
 

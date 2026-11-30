@@ -10,9 +10,17 @@ struct CardGridView: View {
 
     @State private var filteredItems: [ClipboardItem] = []
 
+    /// Active filtered clips still attached to SwiftData, excluding records already deleted before `@Query` refreshes.
+    private var liveFilteredItems: [ClipboardItem] {
+        filteredItems.filter { !$0.isDeleted && $0.modelContext != nil }
+    }
+
     var body: some View {
+        /// Snapshot of live history clips for this render pass so index access and `ForEach` stay aligned.
+        let visibleItems = liveFilteredItems
+
         Group {
-            if filteredItems.isEmpty {
+            if visibleItems.isEmpty {
                 PanelEmptyState(
                     title: appState.searchState.isActive ? "No Results" : "Copy anything",
                     systemImage: appState.searchState.isActive ? "magnifyingglass" : "clipboard",
@@ -23,9 +31,10 @@ struct CardGridView: View {
             } else {
                 ScrollViewReader { proxy in
                     PanelCardGrid { size in
-                        ForEach(filteredItems.indices, id: \.self) { index in
+                        // Key each cell by SwiftData's `persistentModelID` instead of array index so
+                        // deleting and undoing a clip (which reuses `item.id`) never shifts or collides cell identities.
+                        ForEach(Array(visibleItems.enumerated()), id: \.element.persistentModelID) { index, item in
                             // The selection follows the index in the filtered history.
-                            let item = filteredItems[index]
                             ClipboardCardView(
                                 item: item,
                                 isSelected: appState.searchState.selectedIndex == index,
@@ -43,21 +52,27 @@ struct CardGridView: View {
                                     restoreSelectionAfterDeletingItem(at: index)
                                 }
                             )
-                            .id(item.id)
                             .onGeometryChange(for: CGRect.self) { proxy in
                                 proxy.frame(in: .named(DesignTokens.QuickLook.anchorCoordinateSpaceName))
                             } action: { frame in
                                 appState.cardAnchors.update(frame: frame, for: item.id, in: .history)
                             }
                             .onDisappear {
-                                appState.cardAnchors.remove(itemID: item.id, in: .history)
+                                /// Skip removing the anchor when an undo already mounted a live replacement with the same clip UUID.
+                                let hasLiveReplacement = liveFilteredItems.contains { $0.id == item.id }
+                                if !hasLiveReplacement {
+                                    appState.cardAnchors.remove(itemID: item.id, in: .history)
+                                }
                             }
+                            .id(item.persistentModelID)
                         }
                     }
                     .onChange(of: appState.searchState.selectedIndex) { _, newIndex in
-                        if let idx = newIndex, idx < filteredItems.count {
+                        /// Live cards aligned with the updated selection index.
+                        let currentItems = liveFilteredItems
+                        if let idx = newIndex, idx < currentItems.count {
                             withAnimation(.easeOut(duration: 0.15)) {
-                                proxy.scrollTo(filteredItems[idx].id, anchor: .center)
+                                proxy.scrollTo(currentItems[idx].persistentModelID, anchor: .center)
                             }
                         }
                     }
@@ -104,21 +119,31 @@ struct CardGridView: View {
         }
     }
 
+    /// Recomputes filtered history items from attached SwiftData records and synchronizes keyboard selection.
+    /// - Parameter sourceItems: Raw clipboard history items provided by `@Query`.
     private func updateFilteredItems(from sourceItems: [ClipboardItem]) {
-        let updated = appState.searchState.filteredItems(from: sourceItems)
+        /// Attached records only, preventing detached deleted models from entering the grid cache.
+        let attachedItems = sourceItems.filter { !$0.isDeleted && $0.modelContext != nil }
+        /// Filtered history matching active search and filter criteria.
+        let updated = appState.searchState.filteredItems(from: attachedItems)
         filteredItems = updated
         appState.currentFilteredItems = updated
         appState.searchState.ensureSelection(itemCount: updated.count)
     }
 
+    /// Synchronizes local list state after a card menu deletion and keeps selection on the replacement slot.
+    /// - Parameter deletedIndex: Index of the card that was just deleted.
     private func restoreSelectionAfterDeletingItem(at deletedIndex: Int) {
-        let remainingCount = max(filteredItems.count - 1, 0)
-        guard remainingCount > 0 else {
+        /// Remaining live cards after the deleted model has been detached from SwiftData.
+        let remaining = liveFilteredItems
+        filteredItems = remaining
+        appState.currentFilteredItems = remaining
+        guard !remaining.isEmpty else {
             appState.searchState.selectedIndex = nil
             return
         }
 
-        appState.searchState.selectedIndex = min(deletedIndex, remainingCount - 1)
+        appState.searchState.selectedIndex = min(deletedIndex, remaining.count - 1)
     }
 }
 

@@ -51,29 +51,49 @@ final class ClipUndoStack {
     }
 
     /// Deletes the clip from history together with its pinboard entries.
-    func deleteClip(_ item: ClipboardItem, in context: ModelContext) {
+    /// - Parameters:
+    ///   - item: Active `ClipboardItem` attached to `context`.
+    ///   - context: SwiftData context owning `item`.
+    /// - Returns: `true` if `item` was live and deleted; `false` if it was already detached or deleted.
+    @discardableResult
+    func deleteClip(_ item: ClipboardItem, in context: ModelContext) -> Bool {
+        // Guard against rapid repeated deletes hitting a stale UI reference before `@Query` updates.
+        guard !item.isDeleted, item.modelContext != nil else { return false }
+        /// Identifier of the clip being deleted.
         let itemID = item.id
+        /// Fetch descriptor for pinboard links pointing at this clip.
         let descriptor = FetchDescriptor<PinboardEntry>(
             predicate: #Predicate { $0.clipboardItem?.id == itemID }
         )
+        /// Existing pinboard entries removed alongside the clip.
         let entries = (try? context.fetch(descriptor)) ?? []
+        /// Value snapshots of those entries so undo can restore them in place.
         let entrySnapshots = entries.compactMap(Self.snapshot(of:))
         push(.clip(Self.snapshot(of: item), entries: entrySnapshots))
 
+        /// Pinboard identifiers whose display orders need renumbering after removal.
         let pinboards = Set(entries.compactMap { $0.pinboard?.id })
         entries.forEach(context.delete)
         context.delete(item)
         try? context.save()
         pinboards.forEach { renumber(pinboardID: $0, in: context) }
+        return true
     }
 
     /// Removes the clip from one pinboard only; the clip stays in history.
-    func removeEntry(_ entry: PinboardEntry, in context: ModelContext) {
-        guard let snapshot = Self.snapshot(of: entry) else { return }
+    /// - Parameters:
+    ///   - entry: Active `PinboardEntry` attached to `context`.
+    ///   - context: SwiftData context owning `entry`.
+    /// - Returns: `true` if `entry` was live and removed; `false` if already detached or deleted.
+    @discardableResult
+    func removeEntry(_ entry: PinboardEntry, in context: ModelContext) -> Bool {
+        guard !entry.isDeleted, entry.modelContext != nil,
+              let snapshot = Self.snapshot(of: entry) else { return false }
         push(.entry(snapshot))
         context.delete(entry)
         try? context.save()
         renumber(pinboardID: snapshot.pinboardID, in: context)
+        return true
     }
 
     /// Moves a clip from its pinboard to another one. When the destination

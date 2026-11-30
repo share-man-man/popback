@@ -915,11 +915,15 @@ final class PanelController {
         guard let appState, appState.previewItem == nil,
               let idx = appState.searchState.selectedIndex,
               idx < appState.currentFilteredItems.count else { return false }
+        /// Currently selected clipboard item targeted for deletion.
         let item = appState.currentFilteredItems[idx]
+        // Ignore stale references if `@Query` has not replaced a previously deleted record yet.
+        guard !item.isDeleted, item.modelContext != nil else { return false }
         switch appState.selectedTab {
         case .history:
             appState.deleteClip(item)
         case .pinboard(let pinboardID):
+            /// Clip identifier used to locate its membership entry on the active pinboard.
             let itemID = item.id
             guard let entry = item.modelContext.flatMap({ context in
                 try? context.fetch(FetchDescriptor<PinboardEntry>(

@@ -75,20 +75,26 @@ struct HistoryPanelView: View {
             .onChange(of: appState.selectedTab) { _, _ in
                 appState.selectForPreview(nil)
             }
-            if let toast = appState.panelToast {
-                PanelToastView(
-                    toast: toast,
-                    topInset: DesignTokens.Nav.height
-                        + (appState.directPastePermission.showsPanelBanner ? DesignTokens.Nav.bannerHeight : 0)
-                        + 8
-                )
-                .transition(.move(edge: .top).combined(with: .opacity))
-                .zIndex(10)
+            .animation(.easeOut(duration: 0.16), value: appState.directPastePermission.showsPanelBanner)
+        }
+        .overlay(alignment: .top) {
+            // Isolate toast transitions in their own overlay so toast updates never inject
+            // implicit animations into `CardGridView` or `LazyHGrid` cells.
+            ZStack(alignment: .top) {
+                if let toast = appState.panelToast {
+                    PanelToastView(
+                        toast: toast,
+                        topInset: DesignTokens.Nav.height
+                            + (appState.directPastePermission.showsPanelBanner ? DesignTokens.Nav.bannerHeight : 0)
+                            + 8
+                    )
+                    .transition(.move(edge: .top).combined(with: .opacity))
+                }
             }
+            .animation(.easeOut(duration: 0.16), value: appState.panelToast)
+            .allowsHitTesting(false)
         }
         .coordinateSpace(name: DesignTokens.QuickLook.anchorCoordinateSpaceName)
-        .animation(.easeOut(duration: 0.16), value: appState.panelToast)
-        .animation(.easeOut(duration: 0.16), value: appState.directPastePermission.showsPanelBanner)
     }
 }
 

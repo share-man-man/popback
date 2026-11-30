@@ -172,4 +172,81 @@ final class ClipUndoStackTests: XCTestCase {
         XCTAssertEqual(a.rawData, Data("before".utf8))
         XCTAssertEqual(a.contentHash, originalHash)
     }
+
+    /// Verifies deleting an already-deleted clip is ignored so rapid deletes never duplicate undo entries or UUIDs.
+    func testDeletingAlreadyDeletedClipDoesNotDuplicateUndoSnapshot() {
+        /// First clip kept as an unaffected neighbor.
+        let a = clip("a", copiedAt: Date(timeIntervalSince1970: 2))
+        /// Target clip deleted twice from a stale reference before undo.
+        let b = clip("b", copiedAt: Date(timeIntervalSince1970: 1))
+        try? context.save()
+        /// Undo stack under test.
+        let stack = ClipUndoStack()
+
+        XCTAssertTrue(stack.deleteClip(b, in: context))
+        // Second deletion of the detached record must be rejected.
+        XCTAssertFalse(stack.deleteClip(b, in: context))
+        XCTAssertEqual(allClips().compactMap(\.textContent), ["a"])
+
+        XCTAssertTrue(stack.undo(in: context))
+        XCTAssertEqual(allClips().compactMap(\.textContent), ["a", "b"])
+        // No second duplicate snapshot should remain on the stack.
+        XCTAssertFalse(stack.undo(in: context))
+        XCTAssertEqual(allClips().count, 2)
+    }
+
+    /// Verifies removing an already-removed pinboard entry is ignored and does not queue duplicate restorations.
+    func testRemovingAlreadyDeletedPinboardEntryDoesNotDuplicateUndoSnapshot() {
+        /// First clip kept on the pinboard.
+        let a = clip("a", copiedAt: Date(timeIntervalSince1970: 2))
+        /// Second clip removed from the pinboard.
+        let b = clip("b", copiedAt: Date(timeIntervalSince1970: 1))
+        /// Pinboard owning both entries.
+        let board = pinboard([a, b])
+        /// Undo stack under test.
+        let stack = ClipUndoStack()
+        /// Entry targeting `b` on `board`.
+        let entryB = board.entries.first { $0.clipboardItem?.id == b.id }!
+
+        XCTAssertTrue(stack.removeEntry(entryB, in: context))
+        XCTAssertFalse(stack.removeEntry(entryB, in: context))
+        XCTAssertEqual(order(of: board), ["a"])
+
+        XCTAssertTrue(stack.undo(in: context))
+        XCTAssertEqual(order(of: board), ["a", "b"])
+        XCTAssertFalse(stack.undo(in: context))
+    }
+
+    /// Verifies repeated delete + undo cycles keep ordering intact while assigning a fresh persistentModelID each restore.
+    func testRepeatedDeleteAndUndoCyclesAssignFreshPersistentModelIDs() {
+        /// Surrounding clips verifying restored position stays at index 1.
+        let a = clip("a", copiedAt: Date(timeIntervalSince1970: 3))
+        /// Target clip repeatedly deleted and undone.
+        let b = clip("b", copiedAt: Date(timeIntervalSince1970: 2))
+        let c = clip("c", copiedAt: Date(timeIntervalSince1970: 1))
+        /// Pinboard verifying entry order survives repeated cycles.
+        let board = pinboard([a, b, c])
+        /// Stable business UUID expected to remain identical across restores.
+        let originalUUID = b.id
+        /// Set tracking persistent identities across every restore cycle.
+        var seenPersistentIDs: Set<PersistentIdentifier> = [b.persistentModelID]
+        /// Undo stack under test.
+        let stack = ClipUndoStack()
+
+        for _ in 0..<5 {
+            /// Current live middle clip instance.
+            let currentMiddle = allClips()[1]
+            XCTAssertEqual(currentMiddle.id, originalUUID)
+            XCTAssertTrue(stack.deleteClip(currentMiddle, in: context))
+            XCTAssertEqual(allClips().compactMap(\.textContent), ["a", "c"])
+
+            XCTAssertTrue(stack.undo(in: context))
+            /// Newly restored middle clip instance.
+            let restored = allClips()[1]
+            XCTAssertEqual(allClips().compactMap(\.textContent), ["a", "b", "c"])
+            XCTAssertEqual(order(of: board), ["a", "b", "c"])
+            XCTAssertEqual(restored.id, originalUUID)
+            XCTAssertTrue(seenPersistentIDs.insert(restored.persistentModelID).inserted)
+        }
+    }
 }
