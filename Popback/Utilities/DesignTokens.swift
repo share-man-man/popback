@@ -69,6 +69,9 @@ enum DesignTokens {
         static let footerHeight: CGFloat = 28
         /// Left and right inset of the footer row.
         static let footerHorizontalPadding: CGFloat = 8
+        /// Relative luminance threshold above which dark foreground text is preferred over white text.
+        /// Tuned higher than the geometric 0.179 midpoint so saturated mid-dark colors (e.g. `#168485`) keep crisp white labels.
+        static let darkForegroundLuminanceThreshold: Double = 0.36
 
         static func backgroundColor(for colorScheme: ColorScheme) -> Color {
             colorScheme == .dark
@@ -246,6 +249,26 @@ enum DesignTokens {
         static let darkColor = Color(red: 0.957, green: 0.945, blue: 0.925)
     }
 
+    // MARK: - Color Card
+
+    /// Shared geometry and styling tokens for the Pantone-style framed color card body.
+    enum ColorCard {
+        /// Corner radius of the framed color swatch inside the card body.
+        static let swatchCornerRadius: CGFloat = 8
+        /// Hairline inner border width keeping very light or very dark swatches clearly bounded.
+        static let swatchBorderWidth: CGFloat = 1
+        /// Vertical spacing between the color swatch and its RGB caption.
+        static let captionSpacing: CGFloat = 8
+        /// Monospaced font for the secondary RGB readout beneath the swatch.
+        static let rgbFont: Font = .system(size: 11, weight: .medium, design: .monospaced)
+        /// Soft elevation shadow radius under the color swatch.
+        static let swatchShadowRadius: CGFloat = 6
+        /// Vertical offset for the subtle swatch shadow.
+        static let swatchShadowY: CGFloat = 2
+        /// Opacity of the color-tinted swatch shadow.
+        static let swatchShadowOpacity: Double = 0.16
+    }
+
     // MARK: - Clip Queue
 
     enum ClipQueue {
@@ -361,6 +384,74 @@ enum DesignTokens {
                 ? Color.white.opacity(0.09)
                 : Color.black.opacity(0.055)
         }
+    }
+
+    // MARK: - Quick Look Preview
+
+    /// Shared geometry, spacing, sizing, and visual constants for anchored Quick Look previews.
+    enum QuickLook {
+        /// Named SwiftUI coordinate space on `HistoryPanelView` used to measure card anchor frames.
+        static let anchorCoordinateSpaceName = "PopbackHistoryPanelAnchorSpace"
+        /// Height of the top preview toolbar.
+        static let toolbarHeight: CGFloat = 46
+        /// Height of the bottom metadata footer.
+        static let footerHeight: CGFloat = 34
+        /// Corner radius of the Quick Look popover surface.
+        static let cornerRadius: CGFloat = 14
+        /// Minimum horizontal and top margin kept between the popover and screen edges.
+        static let screenEdgeMargin: CGFloat = 16
+        /// Vertical gap between the popover pointer tip and the target card's top border.
+        static let cardAnchorGap: CGFloat = 6
+        /// Width of the downward pointer triangle attached to the popover bottom edge.
+        static let pointerWidth: CGFloat = 24
+        /// Height of the downward pointer triangle attached to the popover bottom edge.
+        static let pointerHeight: CGFloat = 11
+        /// Tip rounding radius for the pointer triangle so it blends naturally with macOS popovers.
+        static let pointerTipRadius: CGFloat = 2
+        /// Minimum distance from the popover's left/right edges to the pointer base edge.
+        static let pointerEdgeInset: CGFloat = 18
+        /// Minimum popover width enforced across all previewers.
+        static let minBubbleWidth: CGFloat = 320
+        /// Minimum popover height enforced across all previewers.
+        static let minBubbleHeight: CGFloat = 220
+        /// Maximum popover width across wide displays.
+        static let maxBubbleWidth: CGFloat = 960
+        /// Maximum popover height across tall displays.
+        static let maxBubbleHeight: CGFloat = 680
+        /// Width of the left file-list sidebar in the File Group previewer.
+        static let fileGroupSidebarWidth: CGFloat = 236
+        /// Height of the active file sub-header above the detail viewer in File Group previews.
+        static let fileDetailHeaderHeight: CGFloat = 40
+        /// Maximum UTF-8 bytes loaded when previewing a local text/code file on disk.
+        static let fileTextPreviewByteLimit = 256 * 1024
+        /// Maximum child entries listed when previewing a local folder.
+        static let folderPreviewItemLimit = 60
+        /// Backdrop scrim opacity in dark appearance.
+        static let backdropOpacityDark: Double = 0.30
+        /// Backdrop scrim opacity in light appearance.
+        static let backdropOpacityLight: Double = 0.20
+        /// Duration of smooth popover repositioning when switching between cards.
+        static let anchorTransitionDuration: Double = 0.16
+        /// Warm ivory document sheet background for rendered RTF and HTML previews.
+        static let documentPaperBackground = Color(red: 0.985, green: 0.980, blue: 0.970)
+        /// Subtle dark surface fallback used when Quick Look renders without a window backdrop.
+        static let standaloneSurfaceBackground = Color(white: 0.145)
+        /// Preferred default size for compact color swatch previews.
+        static let colorPreferredSize = CGSize(width: 390, height: 370)
+        /// Preferred default size for structured link previews.
+        static let linkPreferredSize = CGSize(width: 520, height: 340)
+        /// Preferred expanded height for links carrying multiple query parameters.
+        static let linkDetailedHeight: CGFloat = 430
+        /// Preferred default size for single-file rich previews (PDF, text, image, media).
+        static let singleFileRichSize = CGSize(width: 680, height: 500)
+        /// Preferred default size for single-file metadata/app/missing previews.
+        static let singleFileInfoSize = CGSize(width: 500, height: 370)
+        /// Preferred default size for multi-file File Group split-pane previews.
+        static let fileGroupPreferredSize = CGSize(width: 860, height: 540)
+        /// Minimum size for fitted image previews.
+        static let minImageBubbleSize = CGSize(width: 440, height: 290)
+        /// Preferred default size for the fallback generic previewer.
+        static let fallbackPreferredSize = CGSize(width: 480, height: 310)
     }
 }
 

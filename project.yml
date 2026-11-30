@@ -65,7 +65,9 @@ targets:
     sources:
       - path: Tests
       - path: Popback/Utilities/CardColors.swift
+      - path: Popback/Utilities/ClipPreviewDescriptor.swift
       - path: Popback/Utilities/DesignTokens.swift
+      - path: Popback/Utilities/QuickLookPlacement.swift
       - path: Popback/Utilities/PanelTabShortcut.swift
       - path: Popback/Utilities/WheelScrollTranslation.swift
       - path: Popback/Panel/PanelContentContainer.swift
