@@ -356,6 +356,74 @@
         }
       }
     },
+    "%lld items" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld 项"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld 項目"
+          }
+        }
+      }
+    },
+    "%lld lines" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld 行"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld 行"
+          }
+        }
+      }
+    },
+    "%lld pages" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld 页"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld 頁"
+          }
+        }
+      }
+    },
+    "+%lld more items" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "还有 %lld 项"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "還有 %lld 項目"
+          }
+        }
+      }
+    },
     "1 Day" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -4243,6 +4311,40 @@
         }
       }
     },
+    "Copied" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已复制"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已拷貝"
+          }
+        }
+      }
+    },
+    "Copy" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "复制"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "拷貝"
+          }
+        }
+      }
+    },
     "Copy anything" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -4627,6 +4729,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "拷貝任意內容，按下 %@，它就在那裡。\nPopback 會在選單列中安靜執行。"
+          }
+        }
+      }
+    },
+    "Copy URL" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "复制链接"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "拷貝連結"
           }
         }
       }
@@ -6789,6 +6908,23 @@
         }
       }
     },
+    "Empty Folder" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "空文件夹"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "空檔案夾"
+          }
+        }
+      }
+    },
     "Empty Pinboard" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -7626,6 +7762,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "檔案"
+          }
+        }
+      }
+    },
+    "File %lld of %lld" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "第 %1$lld / %2$lld 个文件"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "第 %1$lld / %2$lld 個檔案"
           }
         }
       }
@@ -8605,7 +8758,6 @@
       }
     },
     "Folder" : {
-      "extractionState" : "stale",
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -8734,6 +8886,23 @@
         }
       }
     },
+    "Formatted" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "富文本"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "格式化"
+          }
+        }
+      }
+    },
     "Forward" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -8795,6 +8964,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "前進"
+          }
+        }
+      }
+    },
+    "Fragment" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "锚点"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "錨點"
           }
         }
       }
@@ -10955,6 +11141,23 @@
         }
       }
     },
+    "Modified" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "修改时间"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "修改時間"
+          }
+        }
+      }
+    },
     "More actions" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -11410,6 +11613,23 @@
         }
       }
     },
+    "Next File (↓)" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "下一个文件 (↓)"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "下一個檔案 (↓)"
+          }
+        }
+      }
+    },
     "No account, no cloud, no telemetry. Your data stays on this Mac." : {
       "extractionState" : "stale",
       "localizations" : {
@@ -11696,6 +11916,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "無結果"
+          }
+        }
+      }
+    },
+    "No rich preview available" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "暂无可用的内容预览"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "暫無可用的內容預覽"
           }
         }
       }
@@ -12413,6 +12650,23 @@
         }
       }
     },
+    "Open" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打开"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打開"
+          }
+        }
+      }
+    },
     "Open Accessibility Settings…" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -12621,6 +12875,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "開啟歷史面板"
+          }
+        }
+      }
+    },
+    "Open in Browser" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在浏览器中打开"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在瀏覽器中打開"
           }
         }
       }
@@ -13761,6 +14032,23 @@
         }
       }
     },
+    "Path" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "路径"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "路徑"
+          }
+        }
+      }
+    },
     "Pinboard" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -13952,6 +14240,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "值得保留的放進釘選板"
+          }
+        }
+      }
+    },
+    "Plain Text" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "纯文本"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "純文字"
           }
         }
       }
@@ -14849,6 +15154,39 @@
         }
       }
     },
+    "Preview truncated to first 256 KB" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "预览已截断，仅显示前 256 KB"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "預覽已截斷，僅顯示前 256 KB"
+          }
+        }
+      }
+    },
+    "Previous File (↑)" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "上一个文件 (↑)"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "上一個檔案 (↑)"
+          }
+        }
+      }
+    },
     "Privacy" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -15040,6 +15378,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "已重置提示狀態與暫存快取。"
+          }
+        }
+      }
+    },
+    "Query Parameters" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "查询参数"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "查詢參數"
           }
         }
       }
@@ -15966,6 +16320,23 @@
         }
       }
     },
+    "Rendered" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "渲染"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "算繪"
+          }
+        }
+      }
+    },
     "Replay the first-run welcome tour." : {
       "extractionState" : "stale",
       "localizations" : {
@@ -16886,16 +17257,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "重新檢視快捷鍵與基本開關設定。"
-          }
-        }
-      }
-    },
-    "RGB(%@, %@, %@)" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "RGB(%1$@, %2$@, %3$@)"
           }
         }
       }
@@ -18409,6 +18770,23 @@
         }
       }
     },
+    "Size" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "大小"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "大小"
+          }
+        }
+      }
+    },
     "Skip" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -18633,6 +19011,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "軟體更新"
+          }
+        }
+      }
+    },
+    "Source" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "源码"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "原始碼"
           }
         }
       }
@@ -20649,6 +21044,7 @@
       }
     },
     "Unable to load image" : {
+      "extractionState" : "stale",
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -21033,6 +21429,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "正在驗證 Popback %@…"
+          }
+        }
+      }
+    },
+    "Version" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "版本"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "版本"
           }
         }
       }
