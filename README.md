@@ -18,7 +18,7 @@
 
 Press <kbd>⇧</kbd> <kbd>⌘</kbd> <kbd>V</kbd> to find text, images, links, colors, and files you’ve copied. Keep frequently used clips on a pinboard.
 
-<img src="docs/images/history.png" width="1140" alt="Clipboard history showing a release checklist, a color swatch, two Finder files, and a Safari link">
+<img src="docs/images/history.png" width="1140" alt="Clipboard history showing a release checklist, a color swatch, an image preview, and a Safari link">
 
 ## Clip Queue
 
