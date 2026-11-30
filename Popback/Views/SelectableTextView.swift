@@ -53,6 +53,7 @@ struct SelectableTextView: NSViewRepresentable {
         textView.isAutomaticLinkDetectionEnabled = false
 
         scrollView.documentView = textView
+        scrollView.automaticallyAdjustsContentInsets = false
         scrollView.contentInsets = contentInsets
 
         applyText(to: textView, colorScheme: context.environment.colorScheme)
@@ -61,6 +62,7 @@ struct SelectableTextView: NSViewRepresentable {
 
     func updateNSView(_ scrollView: NSScrollView, context: Context) {
         guard let textView = scrollView.documentView as? NSTextView else { return }
+        scrollView.automaticallyAdjustsContentInsets = false
         scrollView.contentInsets = contentInsets
         applyText(to: textView, colorScheme: context.environment.colorScheme)
     }
