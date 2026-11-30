@@ -111,6 +111,17 @@ final class ClipQueue {
         if wasNext { lineUpNext() }
     }
 
+    #if DEBUG
+    /// Populates the queue list for offscreen screenshot rendering without touching the system pasteboard.
+    /// - Parameter items: Ordered clips to show in the preview queue.
+    func loadPreviewItems(_ items: [ClipboardItem]) {
+        list.removeAll()
+        for item in items {
+            list.append(item.detachedCopy())
+        }
+    }
+    #endif
+
     // MARK: - Clipboard
 
     private var asPlainText: Bool {

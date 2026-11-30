@@ -14,6 +14,11 @@ struct PopbackApp: App {
 
     private var sharedModelContainer: ModelContainer { Self.sharedModelContainer }
 
+    #if DEBUG
+    /// Non-nil when invoked solely to render README and onboarding screenshots from demo data.
+    private static let screenshotOutputDirectory = DebugDemoSeeder.screenshotOutputDirectory()
+    #endif
+
     private static let sharedModelContainer: ModelContainer = {
         let schema = Schema([
             ClipboardItem.self,
@@ -21,6 +26,19 @@ struct PopbackApp: App {
             PinboardEntry.self,
             ExcludedApp.self,
         ])
+
+        #if DEBUG
+        if screenshotOutputDirectory != nil {
+            do {
+                return try ModelContainer(
+                    for: schema,
+                    configurations: [ModelConfiguration(isStoredInMemoryOnly: true, cloudKitDatabase: .none)]
+                )
+            } catch {
+                fatalError("Cannot create in-memory ModelContainer for screenshots: \(error)")
+            }
+        }
+        #endif
 
         let storeURL = StoreManager.resolveStoreURL()
         StoreManager.backupStore(at: storeURL)
@@ -77,6 +95,12 @@ struct PopbackApp: App {
     }
 
     init() {
+        #if DEBUG
+        if Self.screenshotOutputDirectory != nil {
+            return
+        }
+        #endif
+
         let context = sharedModelContainer.mainContext
         appState.start(modelContext: context, modelContainer: sharedModelContainer)
         #if DEBUG
@@ -128,6 +152,23 @@ struct PopbackApp: App {
 }
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
+    #if DEBUG
+    /// Handles `--render-screenshots <dir>` headlessly without activating the app or touching disk stores.
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        guard let outputDirectory = DebugDemoSeeder.screenshotOutputDirectory() else { return }
+        NSApp.setActivationPolicy(.prohibited)
+        Task { @MainActor in
+            do {
+                try await DebugScreenshotRenderer.renderAll(to: outputDirectory)
+                exit(0)
+            } catch {
+                fputs("Failed to render screenshots: \(error.localizedDescription)\n", stderr)
+                exit(1)
+            }
+        }
+    }
+    #endif
+
     /// Opening Popback again while it runs (Finder, Spotlight, `open -a`)
     /// opens Settings, which is the way back when the menu bar icon is
     /// hidden (#25). Rectangle and BetterDisplay do the same.

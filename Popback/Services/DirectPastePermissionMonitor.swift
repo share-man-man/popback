@@ -36,6 +36,13 @@ final class DirectPastePermissionMonitor {
         guide.shouldShowPanelBanner(isEnabled: isEnabled, hasPermission: hasPermission)
     }
 
+    #if DEBUG
+    /// Simulates granted Accessibility permission for offscreen screenshot capture without touching defaults.
+    func assumePermissionGrantedForPreview() {
+        hasPermission = true
+    }
+    #endif
+
     /// Starts observing system Accessibility notifications and preference changes.
     func start() {
         guard observers.isEmpty else { return }

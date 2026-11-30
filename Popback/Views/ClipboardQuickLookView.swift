@@ -4,6 +4,8 @@ import AppKit
 struct ClipboardQuickLookView: View {
     let item: ClipboardItem
     let shelfHeight: CGFloat
+    /// Renders the full-screen dimmed backdrop and speech-bubble pointer when `true`.
+    let showsBackdrop: Bool
     let onClose: () -> Void
     let onPaste: () -> Void
     @ObservedObject var zoom: ImageZoomController
@@ -22,11 +24,13 @@ struct ClipboardQuickLookView: View {
         item: ClipboardItem,
         shelfHeight: CGFloat,
         zoom: ImageZoomController,
+        showsBackdrop: Bool = true,
         onClose: @escaping () -> Void,
         onPaste: @escaping () -> Void
     ) {
         self.item = item
         self.shelfHeight = shelfHeight
+        self.showsBackdrop = showsBackdrop
         self.zoom = zoom
         self.onClose = onClose
         self.onPaste = onPaste
@@ -36,15 +40,25 @@ struct ClipboardQuickLookView: View {
     }
 
     var body: some View {
-        GeometryReader { geo in
-            ZStack(alignment: .bottom) {
-                Color.black.opacity(colorScheme == .dark ? 0.26 : 0.16)
-                    .ignoresSafeArea()
-                    .onTapGesture(perform: onClose)
+        Group {
+            if showsBackdrop {
+                GeometryReader { geo in
+                    ZStack(alignment: .bottom) {
+                        Color.black.opacity(colorScheme == .dark ? 0.26 : 0.16)
+                            .ignoresSafeArea()
+                            .onTapGesture(perform: onClose)
 
-                quickLookBubble(in: geo.size)
-                    .padding(.bottom, shelfHeight + 18)
-                    .transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .bottom)))
+                        quickLookBubble(in: geo.size)
+                            .padding(.bottom, shelfHeight + 18)
+                            .transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .bottom)))
+                    }
+                }
+            } else {
+                quickLookCardSurface
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(Color(white: 0.145))
+                    .background(bubbleTint)
+                    .environment(\.colorScheme, .dark)
             }
         }
         .task(id: item.id) {
@@ -99,17 +113,22 @@ struct ClipboardQuickLookView: View {
         )
     }
 
+    /// Shared toolbar, preview body, and metadata footer inside the Quick Look surface.
+    private var quickLookCardSurface: some View {
+        VStack(spacing: 0) {
+            toolbar
+            Divider().opacity(0.35)
+            content
+            Divider().opacity(0.35)
+            footer
+        }
+    }
+
     private func quickLookBubble(in size: CGSize) -> some View {
         let bubble = bubbleSize(in: size)
 
         return VStack(spacing: 0) {
-            VStack(spacing: 0) {
-                toolbar
-                Divider().opacity(0.35)
-                content
-                Divider().opacity(0.35)
-                footer
-            }
+            quickLookCardSurface
             .frame(width: bubble.width, height: bubble.height)
             .background(.regularMaterial)
             .background(bubbleTint)
