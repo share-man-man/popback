@@ -174,24 +174,71 @@ final class ClipQueuePasteboardTests: XCTestCase {
         XCTAssertEqual(replaces, 1)
     }
 
+    /// Error raised when expected replace callbacks do not arrive before the timeout.
+    private struct ReplaceTimeoutError: Error {}
+
+    /// Collects `count` timestamps from `stream`, throwing if `timeout` elapses first.
+    /// - Parameters:
+    ///   - stream: Event stream emitting a timestamp for each replace callback.
+    ///   - count: Number of replace callbacks to wait for.
+    ///   - timeout: Maximum wait duration before aborting.
+    private func collectReplaceTimestamps(
+        from stream: AsyncStream<ContinuousClock.Instant>,
+        count: Int,
+        timeout: Duration
+    ) async throws -> [ContinuousClock.Instant] {
+        try await withThrowingTaskGroup(of: [ContinuousClock.Instant].self) { group in
+            group.addTask {
+                /// Accumulated callback timestamps in arrival order.
+                var results: [ContinuousClock.Instant] = []
+                for await instant in stream {
+                    results.append(instant)
+                    if results.count == count { break }
+                }
+                return results
+            }
+            group.addTask {
+                try await Task.sleep(for: timeout)
+                throw ReplaceTimeoutError()
+            }
+            guard let results = try await group.next() else {
+                throw ReplaceTimeoutError()
+            }
+            group.cancelAll()
+            return results
+        }
+    }
+
     func testReadsRightAfterPuttingTheItemBackWaitLonger() async throws {
         XCTAssertEqual(ClipQueuePasteboard.replaceDelay(streak: 0), .milliseconds(100))
         XCTAssertEqual(ClipQueuePasteboard.replaceDelay(streak: 2), .milliseconds(400))
         XCTAssertEqual(ClipQueuePasteboard.replaceDelay(streak: 9), .seconds(2))
 
-        // An app that reads every change: 0.1 + 0.2 + 0.4 s to the third time
-        // back, not 0.3 s.
+        // Wait on each `onReplace` callback instead of asserting against a fixed
+        // wall-clock sleep from t0, so a CI runner stall during an earlier sleep
+        // cannot race with later chained delays.
+        /// Event stream emitting a monotonic timestamp on each replace callback.
+        let (stream, continuation) = AsyncStream<ContinuousClock.Instant>.makeStream()
+        /// Monotonic clock measuring intervals between consecutive replaces.
+        let clock = ContinuousClock()
+        defer { continuation.finish() }
+
         board.onReplace = { [unowned self] in
             replaces += 1
+            continuation.yield(clock.now)
             place("a")
             if replaces < 3 { _ = pasteboard.string(forType: .string) }
         }
         place("a")
         _ = pasteboard.string(forType: .string)
-        try await Task.sleep(for: .milliseconds(450))
-        XCTAssertEqual(replaces, 2)
-        try await Task.sleep(for: .milliseconds(550))
+
+        /// Timestamps recorded for the first three replace callbacks.
+        let timestamps = try await collectReplaceTimestamps(from: stream, count: 3, timeout: .seconds(5))
         XCTAssertEqual(replaces, 3)
+        // Streak 0 -> 100ms, streak 1 -> 200ms, streak 2 -> 400ms; verifying the
+        // interval floors proves backoff escalated without flaking on slow runners.
+        XCTAssertGreaterThanOrEqual(timestamps[1] - timestamps[0], .milliseconds(150))
+        XCTAssertGreaterThanOrEqual(timestamps[2] - timestamps[1], .milliseconds(350))
     }
 
     func testACopyOfTheItemPutBackStillCountsAsTheQueueItem() {
