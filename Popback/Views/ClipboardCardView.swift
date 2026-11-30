@@ -242,6 +242,14 @@ struct ClipboardCardView: View {
         }
         .frame(height: headerHeight)
         .frame(maxWidth: .infinity)
+        .overlay(alignment: .bottom) {
+            // Keep very light or very dark custom color headers cleanly separated from the card body.
+            if item.contentType == .color {
+                Rectangle()
+                    .fill(colorScheme == .dark ? Color.white.opacity(0.08) : Color.black.opacity(0.08))
+                    .frame(height: 0.5)
+            }
+        }
         .clipped()
     }
 
@@ -368,10 +376,17 @@ struct ClipboardCardView: View {
 
     private var contentView: some View {
         Group {
-            if item.contentType == .image || item.contentType == .color {
-                // Edge to edge between the header and the footer.
+            if item.contentType == .image {
+                // Images run edge to edge between the header and the footer.
                 cardContent
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if item.contentType == .color {
+                // Framed color swatches align horizontally with text cards while keeping balanced vertical breathing room.
+                cardContent
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .padding(.horizontal, DesignTokens.Body.padding)
+                    .padding(.top, DesignTokens.Body.padding + Self.headerOverlap)
+                    .padding(.bottom, 4)
             } else {
                 cardContent
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)

@@ -52,8 +52,11 @@ final class CardColors {
 
     /// - Parameter color: An opaque background selected by the user or copied as a swatch.
     private func contrastingHeader(_ color: Color.Resolved) -> (background: Color, foreground: Color) {
-        // Relative luminance of linear sRGB. At 0.179, black and white have equal contrast.
-        let luminance = 0.2126 * color.linearRed + 0.7152 * color.linearGreen + 0.0722 * color.linearBlue
-        return (Color(color), luminance > 0.179 ? .black : .white)
+        // Relative luminance of linear sRGB compared against the unified perceptual contrast threshold.
+        /// Computed linear sRGB relative luminance in `0...1`.
+        let luminance = 0.2126 * Double(color.linearRed)
+            + 0.7152 * Double(color.linearGreen)
+            + 0.0722 * Double(color.linearBlue)
+        return (Color(color), luminance > DesignTokens.Card.darkForegroundLuminanceThreshold ? .black : .white)
     }
 }

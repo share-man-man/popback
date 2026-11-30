@@ -54,6 +54,9 @@ final class CardColorsTests: XCTestCase {
         XCTAssertEqual(palette.header(for: .color, itemColor: "#000000").background.resolve(in: environment),
                        Color.black.resolve(in: environment))
         XCTAssertEqual(palette.header(for: .color, itemColor: "#000000").foreground, .white)
+        XCTAssertEqual(palette.header(for: .color, itemColor: "#168485").foreground, .white)
+        XCTAssertEqual(palette.header(for: .color, itemColor: "#D96B43").foreground, .white)
+        XCTAssertEqual(palette.header(for: .color, itemColor: "#FFE66D").foreground, .black)
         XCTAssertEqual(palette.header(for: .color, itemColor: "#FFFFFF").foreground, .black)
         palette[.plainText] = Color.black.resolve(in: environment)
         XCTAssertEqual(palette.header(for: .plainText).foreground, .white)

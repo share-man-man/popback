@@ -33,9 +33,7 @@ struct TextCardContent: View {
         .cardBodyFade()
         .task(id: item.id) {
             guard let text = item.textContent else { return }
-            let sample = text.prefix(900)
-            let codeIndicators = ["func ", "var ", "let ", "class ", "import ", "def ", "return ", "{", "}", "=>", "->", "();", "//", "/*"]
-            isCode = codeIndicators.contains { sample.contains($0) }
+            isCode = TextCodeDetector.isCodeLike(text, sampleLimit: 900)
         }
     }
 }
