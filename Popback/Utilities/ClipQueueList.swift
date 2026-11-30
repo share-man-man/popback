@@ -21,6 +21,10 @@ struct ClipQueueList<Item> {
 
     var isEmpty: Bool { entries.isEmpty }
     var count: Int { entries.count }
+    /// Whether the paste-order toggle button should be shown in the header.
+    var showsOrderButton: Bool { !entries.isEmpty }
+    /// Whether both pending and recently pasted sections are present and need a divider.
+    var showsPastedDivider: Bool { !entries.isEmpty && !pasted.isEmpty }
 
     /// The entry the next ⌘V will paste.
     var next: Entry? {

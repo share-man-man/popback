@@ -261,8 +261,14 @@ enum DesignTokens {
         static let headerHeight: CGFloat = 38
         /// Width and height of a header button.
         static let headerButtonSize: CGFloat = 22
+        /// Width and height of the Popback logo mark in the queue header.
+        static let headerLogoSize: CGFloat = 18
+        /// Width and height of the Popback logo mark in the empty queue state.
+        static let emptyStateLogoSize: CGFloat = 34
         /// Height of a row's content; the list adds its own space around it.
         static let rowContentHeight: CGFloat = 22
+        /// Vertical padding around the separator dividing pending and pasted rows.
+        static let dividerVerticalPadding: CGFloat = 4
         /// Width and height of the remove button at the end of each row.
         static let removeButtonSize: CGFloat = 18
         /// Width of the column at the start of a row: a type icon, or an image's thumbnail.

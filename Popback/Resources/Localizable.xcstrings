@@ -4243,70 +4243,6 @@
         }
       }
     },
-    "Copy a few things. Each ⌘V then pastes the next one in order." : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Kopiere ein paar Dinge. Jedes ⌘V setzt dann das nächste der Reihe nach ein."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Copia varias cosas. Después, cada ⌘V pega la siguiente en orden."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Copiez quelques éléments. Chaque ⌘V colle ensuite le suivant, dans l’ordre."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Copia alcune cose. Poi ogni ⌘V incolla la successiva, in ordine."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "いくつかコピーしてください。⌘V を押すたびに次の項目が順番にペーストされます。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "여러 항목을 복사하세요. ⌘V를 누를 때마다 다음 항목이 순서대로 붙여넣어집니다."
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Copie algumas coisas. Depois, cada ⌘V cola a próxima, em ordem."
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Скопируйте несколько элементов. Затем каждое ⌘V вставит следующий по порядку."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "复制几项内容，之后每按一次 ⌘V 就会按顺序粘贴下一项。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "拷貝幾項內容，之後每按一次 ⌘V 就會依序貼上下一項。"
-          }
-        }
-      }
-    },
     "Copy anything" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -4368,6 +4304,70 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "隨便拷貝點什麼"
+          }
+        }
+      }
+    },
+    "Copy items. Press ⌘V to paste in order." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Elemente kopieren, mit ⌘V der Reihe nach einsetzen."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copia elementos y pulsa ⌘V para pegarlos en orden."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copiez des éléments, puis ⌘V pour coller dans l’ordre."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copia elementi, poi premi ⌘V per incollarli in ordine."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "連続コピーして、⌘V で順番にペースト。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "항목을 복사하고 ⌘V로 순서대로 붙여넣으세요."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copie itens e pressione ⌘V para colar em ordem."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Скопируйте элементы и нажимайте ⌘V для вставки по порядку."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "连续复制，按 ⌘V 依次粘贴"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "連續拷貝，按 ⌘V 依序貼上"
           }
         }
       }

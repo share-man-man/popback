@@ -127,4 +127,62 @@ final class ClipQueueListTests: XCTestCase {
         XCTAssertTrue(list.pasted.isEmpty)
         XCTAssertTrue(list.isEmpty)
     }
+
+    // MARK: - Header & divider visibility
+
+    func testOrderButtonHidesWhenQueueIsEmpty() {
+        /// Queue under test, starting without pending or pasted entries.
+        var list = ClipQueueList<String>()
+        XCTAssertFalse(list.showsOrderButton)
+
+        list.append("a")
+        XCTAssertTrue(list.showsOrderButton)
+
+        // Consuming the last item leaves only pasted history; order toggle stays hidden.
+        list.consumeNext()
+        XCTAssertFalse(list.showsOrderButton)
+
+        // Restoring a pasted entry shows the order toggle again.
+        /// Most recently pasted entry identifier.
+        let pastedID = list.pasted[0].id
+        list.restore(id: pastedID)
+        XCTAssertTrue(list.showsOrderButton)
+
+        list.remove(id: pastedID)
+        XCTAssertFalse(list.showsOrderButton)
+    }
+
+    func testPastedDividerShowsOnlyWhenBothPendingAndPastedExist() {
+        /// Queue under test, starting without pending or pasted entries.
+        var list = ClipQueueList<String>()
+        XCTAssertFalse(list.showsPastedDivider)
+
+        list.append("a")
+        list.append("b")
+        XCTAssertFalse(list.showsPastedDivider)
+
+        // One pending item and one pasted item require a divider between sections.
+        list.consumeNext()
+        XCTAssertTrue(list.showsPastedDivider)
+
+        // Once the queue is empty and only pasted history remains, hide the divider.
+        list.consumeNext()
+        XCTAssertFalse(list.showsPastedDivider)
+
+        // Restoring one pasted item while another stays pasted brings the divider back.
+        /// Most recently pasted entry identifier.
+        let pastedID = list.pasted[0].id
+        list.restore(id: pastedID)
+        XCTAssertTrue(list.showsPastedDivider)
+
+        // Removing the remaining pending item hides the divider again.
+        list.remove(id: pastedID)
+        XCTAssertFalse(list.showsPastedDivider)
+
+        // Restoring the last pasted item leaves no pasted section, so no divider is shown.
+        /// Last remaining pasted entry identifier.
+        let lastPastedID = list.pasted[0].id
+        list.restore(id: lastPastedID)
+        XCTAssertFalse(list.showsPastedDivider)
+    }
 }

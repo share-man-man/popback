@@ -36,13 +36,16 @@ struct ClipQueueView: View {
         HStack(spacing: 7) {
             title
             Spacer(minLength: 4)
-            headerButton(
-                systemImage: queue.pastesNewestFirst ? "arrow.up" : "arrow.down",
-                help: queue.pastesNewestFirst
-                    ? String(localized: "Pasting newest first. Click to paste oldest first.")
-                    : String(localized: "Pasting oldest first. Click to paste newest first.")
-            ) {
-                queue.pastesNewestFirst.toggle()
+            // Hide the paste-order toggle when there are no queued items to order.
+            if queue.list.showsOrderButton {
+                headerButton(
+                    systemImage: queue.pastesNewestFirst ? "arrow.up" : "arrow.down",
+                    help: queue.pastesNewestFirst
+                        ? String(localized: "Pasting newest first. Click to paste oldest first.")
+                        : String(localized: "Pasting oldest first. Click to paste newest first.")
+                ) {
+                    queue.pastesNewestFirst.toggle()
+                }
             }
             headerButton(systemImage: "xmark", help: String(localized: "End Clip Queue")) {
                 queue.stop()
@@ -55,8 +58,12 @@ struct ClipQueueView: View {
     /// The icon, title and count.
     private var title: some View {
         HStack(spacing: 7) {
-            Image(systemName: "square.stack.3d.up.fill")
-                .font(.system(size: 12, weight: .semibold))
+            // Popback's template logo mark tinted in the brand accent color.
+            Image(DesignTokens.MenuBar.iconAssetName)
+                .renderingMode(.template)
+                .resizable()
+                .scaledToFit()
+                .frame(width: Tokens.headerLogoSize, height: Tokens.headerLogoSize)
                 .foregroundStyle(DesignTokens.Brand.accent(for: colorScheme))
             Text("Clip Queue")
                 .font(.system(size: 13, weight: .semibold))
@@ -88,10 +95,14 @@ struct ClipQueueView: View {
     /// Shown before anything is copied, in the middle of the window.
     private var emptyState: some View {
         VStack(spacing: 8) {
-            Image(systemName: "square.stack.3d.up")
-                .font(.system(size: 24, weight: .light))
+            // Muted Popback template logo mark matching the empty-state hierarchy.
+            Image(DesignTokens.MenuBar.iconAssetName)
+                .renderingMode(.template)
+                .resizable()
+                .scaledToFit()
+                .frame(width: Tokens.emptyStateLogoSize, height: Tokens.emptyStateLogoSize)
                 .foregroundStyle(.tertiary)
-            Text("Copy a few things. Each \u{2318}V then pastes the next one in order.")
+            Text("Copy items. Press \u{2318}V to paste in order.")
                 .font(.system(size: 12))
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
@@ -101,8 +112,10 @@ struct ClipQueueView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
-    /// The queue in paste order, then, below a line, the clips pasted most recently.
+    /// The queue in paste order, then, below a line when both sections are present,
+    /// the clips pasted most recently.
     private var list: some View {
+        /// Queued entries arranged in the current paste order.
         let entries = queue.list.pasteOrder
         return List {
             ForEach(Array(entries.enumerated()), id: \.element.id) { index, entry in
@@ -112,14 +125,15 @@ struct ClipQueueView: View {
             .onMove { source, destination in
                 move(from: source, to: destination, in: entries)
             }
-            // Below a line, the clips pasted most recently, dimmed.
-            if !queue.list.pasted.isEmpty {
+            // Only separate pending and pasted rows when both sections have items.
+            if queue.list.showsPastedDivider {
                 Divider()
-                    .padding(.vertical, 4)
+                    .padding(.vertical, Tokens.dividerVerticalPadding)
                     .listRowSeparator(.hidden)
-                ForEach(queue.list.pasted) { entry in
-                    pastedRow(entry: entry)
-                }
+            }
+            // Clips pasted most recently, dimmed, clickable to paste again next.
+            ForEach(queue.list.pasted) { entry in
+                pastedRow(entry: entry)
             }
         }
         // Lets the line row be only as tall as the line, not a full row.
@@ -138,6 +152,7 @@ struct ClipQueueView: View {
     ///   - entry: the queue entry shown
     ///   - isNext: whether the next ⌘V pastes it
     private func row(entry: ClipQueueList<ClipboardItem>.Entry, isNext: Bool) -> some View {
+        /// Clip snapshot shown in this row.
         let item = entry.item
         return HStack(spacing: 8) {
             // The next item to paste is marked in the row itself: its icon in
