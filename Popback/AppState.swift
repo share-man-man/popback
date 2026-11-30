@@ -103,6 +103,16 @@ final class AppState {
             self.panelController.prewarm(modelContainer: container, appState: self)
         }
 
+        // Recover stale Accessibility entries after updates: silently clean up after manual
+        // replacements, and actively guide re-authorization after an in-app update relaunch.
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(500))
+            guard let self else { return }
+            self.directPastePermission.handleLaunchRecovery { [weak self] didClearStaleEntry in
+                self?.presentPostUpdateDirectPastePermissionAlert(didClearStaleEntry: didClearStaleEntry)
+            }
+        }
+
         // Opt-in daily update check after launch settles (off by default).
         Task { @MainActor [weak self] in
             try? await Task.sleep(for: .seconds(3))
@@ -303,6 +313,23 @@ final class AppState {
 
     private func presentDirectPastePermissionAlert() {
         DirectPastePermissionAlert.present(
+            showManualRemovalHint: directPastePermission.didAutoResetFail,
+            onOpenSettings: { [weak self] in
+                self?.openDirectPasteAccessibilitySettings()
+            },
+            onTurnOff: { [weak self] in
+                self?.directPastePermission.disableDirectPaste()
+            }
+        )
+    }
+
+    /// Presents a one-time Accessibility guidance dialog after an in-app update relaunches
+    /// without a valid grant.
+    /// - Parameter didClearStaleEntry: Whether the previous version's stale TCC entry was cleared automatically.
+    private func presentPostUpdateDirectPastePermissionAlert(didClearStaleEntry: Bool) {
+        DirectPastePermissionAlert.presentPostUpdate(
+            appVersion: updater.currentVersionString,
+            didClearStaleEntry: didClearStaleEntry,
             onOpenSettings: { [weak self] in
                 self?.openDirectPasteAccessibilitySettings()
             },

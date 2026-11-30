@@ -250,6 +250,12 @@ final class AppUpdater {
                     )
                     keepStagingDirForHelper = true
 
+                    // Record the outgoing binary fingerprint so the relaunched update can clear
+                    // stale ad-hoc TCC entries and proactively prompt for re-authorization.
+                    AccessibilityRecoveryPlanner.markPendingInAppUpdate(
+                        fromFingerprint: DirectPaste.currentBuildFingerprint()
+                    )
+
                     // Terminating triggers PopbackApp's willTerminateNotification to save SwiftData.
                     NSApplication.shared.terminate(nil)
                 } else {

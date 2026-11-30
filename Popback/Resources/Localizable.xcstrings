@@ -1,6 +1,518 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "%@ was updated to version %@, and the previous version’s Accessibility entry was cleared automatically. Open System Settings and turn on Accessibility for %@ to keep pasting automatically." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ wurde auf Version %2$@ aktualisiert und der veraltete Bedienungshilfen-Eintrag der vorherigen Version wurde automatisch entfernt. Öffne die Systemeinstellungen und aktiviere Bedienungshilfen für %3$@, um weiterhin automatisch einzufügen."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ se actualizó a la versión %2$@ y la entrada anterior de Accesibilidad se eliminó automáticamente. Abre Configuración del Sistema y activa Accesibilidad para %3$@ para seguir pegando automáticamente."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ a été mis à jour vers la version %2$@ et l’ancienne entrée d’accessibilité a été supprimée automatiquement. Ouvrez Réglages Système et activez l’accessibilité pour %3$@ afin de continuer le collage automatique."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ è stato aggiornato alla versione %2$@ e la voce di Accessibilità della versione precedente è stata rimossa automaticamente. Apri Impostazioni di Sistema e attiva Accessibilità per %3$@ per continuare a incollare automaticamente."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ はバージョン %2$@ にアップデートされ、旧バージョンのアクセシビリティ項目は自動的に削除されました。システム設定を開いて %3$@ のアクセシビリティをオンにすると、自動ペーストを引き続き利用できます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@이(가) %2$@ 버전으로 업데이트되었으며 이전 버전의 손쉬운 사용 항목이 자동으로 제거되었습니다. 시스템 설정을 열고 %3$@의 손쉬운 사용을 켜면 자동 붙여넣기를 계속 사용할 수 있습니다."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O %1$@ foi atualizado para a versão %2$@ e a entrada antiga de Acessibilidade foi removida automaticamente. Abra os Ajustes do Sistema e ative Acessibilidade para %3$@ para continuar colando automaticamente."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ обновлено до версии %2$@, а устаревшая запись Универсального доступа предыдущей версии была автоматически удалена. Откройте Системные настройки и включите Универсальный доступ для %3$@, чтобы продолжить автоматическую вставку."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ 已更新到 %2$@，旧版本的辅助功能记录已自动清除。请打开系统设置并为 %3$@ 重新开启辅助功能，即可继续直接粘贴。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ 已更新至 %2$@，舊版本的輔助使用紀錄已自動清除。請打開系統設定並為 %3$@ 重新開啟輔助使用權限，即可繼續直接貼上。"
+          }
+        }
+      }
+    },
+    "%@ was updated to version %@, so macOS invalidated the previous version’s Accessibility permission. In System Settings, select the old %@ entry, remove it with the − button, then add %@ again with the + button." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ wurde auf Version %2$@ aktualisiert, wodurch macOS die Bedienungshilfen-Berechtigung der vorherigen Version ungültig gemacht hat. Wähle in den Systemeinstellungen den alten Eintrag für %3$@, entferne ihn mit der Taste − und füge %4$@ mit + erneut hinzu."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ se actualizó a la versión %2$@, por lo que macOS invalidó el permiso de Accesibilidad de la versión anterior. En Configuración del Sistema, selecciona la entrada antigua de %3$@, elimínala con el botón − y vuelve a añadir %4$@ con el botón +."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ a été mis à jour vers la version %2$@ et macOS a invalidé l’autorisation d’accessibilité de la version précédente. Dans Réglages Système, sélectionnez l’ancienne entrée %3$@, supprimez-la avec le bouton −, puis ajoutez de nouveau %4$@ avec +."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ è stato aggiornato alla versione %2$@, quindi macOS ha invalidato il permesso di Accessibilità della versione precedente. In Impostazioni di Sistema, seleziona la vecchia voce %3$@, rimuovila con il pulsante −, poi aggiungi nuovamente %4$@ con +."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ がバージョン %2$@ にアップデートされたため、macOS により旧バージョンのアクセシビリティ権限が無効になりました。システム設定で古い %3$@ を選択して − ボタンで削除してから、+ ボタンで %4$@ を再度追加してください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@이(가) %2$@ 버전으로 업데이트되어 macOS가 이전 버전의 손쉬운 사용 권한을 무효화했습니다. 시스템 설정에서 이전 %3$@ 항목을 선택해 − 버튼으로 제거한 뒤 + 버튼으로 %4$@을(를) 다시 추가하세요."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O %1$@ foi atualizado para a versão %2$@, fazendo o macOS invalidar a permissão de Acessibilidade da versão anterior. Nos Ajustes do Sistema, selecione a entrada antiga de %3$@, remova-a com o botão − e adicione %4$@ novamente com o botão +."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ обновлено до версии %2$@, поэтому macOS аннулировала разрешение Универсального доступа для предыдущей версии. В Системных настройках выберите старую запись %3$@, удалите её кнопкой −, затем снова добавьте %4$@ кнопкой +."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ 已更新到 %2$@，旧版本的辅助功能权限已被 macOS 失效。请在系统设置中选中旧的 %3$@，点按 − 按钮移除，再点按 + 按钮重新添加 %4$@。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ 已更新至 %2$@，舊版本的輔助使用權限已被 macOS 失效。請在系統設定中選取舊的 %3$@，按一下 − 按鈕移除，再按一下 + 按鈕重新加入 %4$@。"
+          }
+        }
+      }
+    },
+    "Already enabled after an update?" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nach einem Update bereits aktiviert?"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿Ya aparece activado tras actualizar?"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Déjà activé après une mise à jour ?"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Già attivo dopo un aggiornamento?"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "アップデート後もオンのままですか？"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "업데이트 후에도 이미 켜져 있나요?"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Já aparece ativado após atualizar?"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Уже включено после обновления?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "更新后列表中已经开启却无效？"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "更新後列表中已經開啟卻無效？"
+          }
+        }
+      }
+    },
+    "Automatic reset couldn’t clear the previous entry. Select %@ in Accessibility, remove it with the − button, then add it again with +." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Das automatische Zurücksetzen konnte den vorherigen Eintrag nicht entfernen. Wähle %@ unter „Bedienungshilfen“ aus, entferne es mit − und füge es mit + erneut hinzu."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El restablecimiento automático no pudo eliminar la entrada anterior. Selecciona %@ en Accesibilidad, elimínalo con el botón − y vuelve a añadirlo con +."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La réinitialisation automatique n’a pas pu supprimer l’ancienne entrée. Sélectionnez %@ dans Accessibilité, supprimez-le avec −, puis ajoutez-le de nouveau avec +."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Il ripristino automatico non è riuscito a rimuovere la voce precedente. Seleziona %@ in Accessibilità, rimuovilo con − e aggiungilo di nuovo con +."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "自動リセットで旧バージョンの項目を削除できませんでした。アクセシビリティで %@ を選択して − ボタンで削除し、+ ボタンで再度追加してください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "자동 재설정으로 이전 항목을 지우지 못했습니다. 손쉬운 사용에서 %@을(를) 선택해 − 버튼으로 제거한 뒤 + 버튼으로 다시 추가하세요."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A redefinição automática não conseguiu remover a entrada anterior. Selecione %@ em Acessibilidade, remova-o com o botão − e adicione-o novamente com +."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Автоматический сброс не смог удалить предыдущую запись. Выберите %@ в Универсальном доступе, удалите кнопкой − и снова добавьте кнопкой +."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未能自动清除旧记录。请在“辅助功能”中选中 %@，点按 − 按钮移除，再点按 + 重新添加。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法自動清除舊紀錄。請在「輔助使用」中選取 %@，按一下 − 按鈕移除，再按一下 + 重新加入。"
+          }
+        }
+      }
+    },
+    "Clear the previous version’s stale Accessibility entry and request fresh permission for this version." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Entfernt den veralteten Bedienungshilfen-Eintrag der vorherigen Version und fordert die Berechtigung für diese Version neu an."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Elimina la entrada obsoleta de Accesibilidad de la versión anterior y solicita un nuevo permiso para esta versión."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Supprime l’ancienne entrée d’accessibilité obsolète et demande une nouvelle autorisation pour cette version."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rimuove la voce di Accessibilità obsoleta della versione precedente e richiede una nuova autorizzazione per questa versione."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "旧バージョンの無効なアクセシビリティ項目を削除し、このバージョン向けに新しく権限をリクエストします。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이전 버전의 오래된 손쉬운 사용 항목을 지우고 이 버전에 대한 권한을 새로 요청합니다."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remove a entrada antiga de Acessibilidade da versão anterior e solicita uma nova permissão para esta versão."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Удаляет устаревшую запись Универсального доступа предыдущей версии и запрашивает разрешение для текущей версии."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "清除旧版本残留的辅助功能记录，并为当前版本重新申请权限。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "清除舊版本殘留的輔助使用紀錄，並為目前版本重新申請權限。"
+          }
+        }
+      }
+    },
+    "Re-enable Accessibility After Update" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bedienungshilfen nach Update erneut aktivieren"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Volver a activar Accesibilidad tras la actualización"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Réactiver l’accessibilité après la mise à jour"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Riattiva Accessibilità dopo l’aggiornamento"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "アップデート後にアクセシビリティを再有効化"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "업데이트 후 손쉬운 사용 권한 다시 켜기"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reativar Acessibilidade após a atualização"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Повторно включите Универсальный доступ после обновления"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "更新后请重新开启辅助功能权限"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "更新後請重新開啟輔助使用權限"
+          }
+        }
+      }
+    },
+    "Reset & Re-authorize…" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zurücksetzen & neu autorisieren…"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Restablecer y volver a autorizar…"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Réinitialiser et réautoriser…"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ripristina e riautorizza…"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "リセットして再許可…"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "재설정 및 다시 권한 부여…"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Redefinir e reautorizar…"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Сбросить и разрешить снова…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重置并重新授权…"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重置並重新授權⋯"
+          }
+        }
+      }
+    },
+    "The clip was copied to your clipboard—press ⌘V to paste it. If %@ is already turned on in System Settings from an earlier version, select it, remove it with the − button, then add %@ again with the + button." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der Eintrag wurde in die Zwischenablage kopiert – drücke ⌘V zum Einfügen. Falls %1$@ in den Systemeinstellungen noch von einer früheren Version aktiviert ist, wähle es aus, entferne es mit − und füge %2$@ mit + erneut hinzu."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El elemento se copió al portapapeles; pulsa ⌘V para pegarlo. Si %1$@ ya aparece activado en Configuración del Sistema desde una versión anterior, selecciónalo, elimínalo con el botón − y vuelve a añadir %2$@ con +."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L’élément a été copié dans le presse-papiers — appuyez sur ⌘V pour le coller. Si %1$@ est déjà activé dans Réglages Système depuis une version précédente, sélectionnez-le, supprimez-le avec −, puis ajoutez de nouveau %2$@ avec +."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L’elemento è stato copiato negli appunti: premi ⌘V per incollarlo. Se %1$@ risulta già attivo in Impostazioni di Sistema da una versione precedente, selezionalo, rimuovilo con − e aggiungi nuovamente %2$@ con +."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "クリップをクリップボードにコピーしました。⌘V でペーストできます。システム設定に旧バージョンの %1$@ がオンのまま残っている場合は、選択して − ボタンで削除してから、+ ボタンで %2$@ を再度追加してください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "클립이 클립보드에 복사되었습니다. ⌘V를 눌러 붙여넣으세요. 시스템 설정에 이전 버전의 %1$@이(가) 이미 켜져 있다면 선택해 − 버튼으로 제거한 뒤 + 버튼으로 %2$@을(를) 다시 추가하세요."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O item foi copiado para a área de transferência — pressione ⌘V para colar. Se %1$@ já estiver ativado nos Ajustes do Sistema de uma versão anterior, selecione-o, remova-o com o botão − e adicione %2$@ novamente com +."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Фрагмент скопирован в буфер обмена — нажмите ⌘V, чтобы вставить его. Если %1$@ уже включено в Системных настройках от предыдущей версии, выберите его, удалите кнопкой −, а затем снова добавьте %2$@ кнопкой +."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "该记录已复制到剪贴板，按 ⌘V 即可粘贴。如果系统设置中已有旧版本的 %1$@ 处于开启状态，请选中它并点按 − 按钮移除，再点按 + 按钮重新添加 %2$@。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "該項目已拷貝至剪貼簿，按 ⌘V 即可貼上。如果系統設定中已有舊版本的 %1$@ 處於開啟狀態，請選取它並按一下 − 按鈕移除，再按一下 + 按鈕重新加入 %2$@。"
+          }
+        }
+      }
+    },
     "·" : {
       "shouldTranslate" : false
     },

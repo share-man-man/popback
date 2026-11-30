@@ -41,6 +41,20 @@ struct PastingSettingsTab: View {
                             .foregroundStyle(.orange)
                         Text("If \(Bundle.main.appName) isn't in the list, add it with the + button.")
                     }
+
+                    LabeledContent {
+                        Button("Reset & Re-authorize\u{2026}") {
+                            appState.directPastePermission.resetAndOpenAccessibilitySettings()
+                        }
+                        .disabled(appState.directPastePermission.isResettingPermission)
+                    } label: {
+                        Text("Already enabled after an update?")
+                        if appState.directPastePermission.lastManualResetFailed || appState.directPastePermission.didAutoResetFail {
+                            Text("Automatic reset couldn’t clear the previous entry. Select \(Bundle.main.appName) in Accessibility, remove it with the \u{2212} button, then add it again with +.")
+                        } else {
+                            Text("Clear the previous version’s stale Accessibility entry and request fresh permission for this version.")
+                        }
+                    }
                 }
             }
         }

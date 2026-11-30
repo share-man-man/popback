@@ -61,6 +61,12 @@ struct DirectPastePermissionGuide: Equatable, Sendable {
         hasPromptedForRevocation = true
     }
 
+    /// Marks the one-time alert budget as spent after an explicit post-update guidance alert
+    /// has already been presented, while keeping the panel banner available.
+    mutating func markPastePrompted() {
+        hasPromptedForRevocation = true
+    }
+
     /// Consumes the one-time alert budget for a paste that had to fall back to
     /// copy-only because Accessibility permission is off.
     mutating func consumePastePrompt(isEnabled: Bool, hasPermission: Bool) -> Bool {

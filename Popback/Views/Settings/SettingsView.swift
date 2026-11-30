@@ -44,7 +44,12 @@ enum SettingsPane: String, CaseIterable, Identifiable {
                 "Clear History", "Export Backup", "Import Backup"
             ]
         case .pasting:
-            return ["Always Paste as Plain Text", "Paste into the Active App", "Open Accessibility Settings…"]
+            return [
+                "Always Paste as Plain Text",
+                "Paste into the Active App",
+                "Open Accessibility Settings…",
+                "Reset & Re-authorize…"
+            ]
         case .privacy:
             return ["Ignore Confidential Content", "Ignore Temporary Content", "Excluded Apps", "Add App…"]
         case .appearance:

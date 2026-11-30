@@ -1,6 +1,8 @@
 // Modified for Popback on 2026-11-30. SPDX-License-Identifier: GPL-3.0-only
 import AppKit
 import ApplicationServices
+import os.log
+import Security
 
 /// Optional "paste into the active app": after a clip is copied and the panel
 /// closes, Popback presses ⌘V for the user. On by default. Posting a key
@@ -8,6 +10,10 @@ import ApplicationServices
 /// copied, exactly as when the setting is off.
 @MainActor
 enum DirectPaste {
+    /// Logger for Accessibility recovery and TCC reset diagnostics.
+    nonisolated private static let logger = Logger(popbackCategory: "DirectPaste")
+    /// Delay after `tccutil reset` so `tccd` commits before querying or prompting.
+    nonisolated private static let tccResetSettleDuration: Duration = .milliseconds(200)
     /// UserDefaults key for Settings > Pasting > Paste into the Active App. Missing means on.
     nonisolated static let enabledDefaultsKey = "pasteIntoActiveApp"
     /// Whether Direct Paste is enabled before the user changes the setting.
@@ -74,6 +80,94 @@ enum DirectPaste {
     static func openAccessibilitySettingsWithPrompt() {
         requestPermission()
         openAccessibilitySettings()
+    }
+
+    /// Returns a stable fingerprint for the currently running binary so ad-hoc rebuilds
+    /// and app updates can be detected accurately. Prefers the binary's cryptographic CDHash
+    /// (`kSecCodeInfoUnique`) and falls back to marketing version + build number.
+    /// - Parameter bundle: Bundle whose version metadata supplies the fallback string.
+    /// - Returns: Non-empty build fingerprint string.
+    nonisolated static func currentBuildFingerprint(bundle: Bundle = .main) -> String {
+        if let cdhash = currentCodeDirectoryHash() {
+            return "cdhash:\(cdhash)"
+        }
+        /// Marketing version from Info.plist used when code signing info is unavailable.
+        let version = bundle.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0"
+        /// Bundle build number from Info.plist used alongside the marketing version.
+        let build = bundle.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "0"
+        return "version:\(version) (\(build))"
+    }
+
+    /// Clears only this Popback build's stale TCC Accessibility entry via `/usr/bin/tccutil`.
+    /// - Parameter bundleIdentifier: Target bundle identifier; must match Popback's identifier prefix.
+    /// - Returns: `true` when `tccutil` exits cleanly with status 0.
+    nonisolated static func resetAccessibilityEntry(
+        bundleIdentifier: String? = Bundle.main.bundleIdentifier
+    ) async -> Bool {
+        guard let arguments = AccessibilityRecoveryPlanner.resetArguments(forBundleIdentifier: bundleIdentifier) else {
+            logger.error("Skipped tccutil reset because bundle identifier is invalid.")
+            return false
+        }
+        return await Task.detached(priority: .userInitiated) {
+            /// Subprocess invoking macOS's `tccutil` scoped to Popback's bundle identifier.
+            let process = Process()
+            process.executableURL = URL(fileURLWithPath: "/usr/bin/tccutil")
+            process.arguments = arguments
+            process.standardInput = FileHandle.nullDevice
+            process.standardOutput = FileHandle.nullDevice
+            process.standardError = FileHandle.nullDevice
+            do {
+                try process.run()
+                process.waitUntilExit()
+                /// Whether `tccutil` exited cleanly without errors.
+                let succeeded = process.terminationStatus == 0
+                if !succeeded {
+                    logger.warning("tccutil reset exited with status \(process.terminationStatus)")
+                }
+                return succeeded
+            } catch {
+                logger.error("Failed to launch tccutil: \(error.localizedDescription)")
+                return false
+            }
+        }.value
+    }
+
+    /// Clears Popback's stale Accessibility entry, lets `tccd` commit the removal, and
+    /// opens System Settings with a fresh authorization prompt.
+    /// - Returns: `true` when the stale entry reset succeeded before opening Settings.
+    @discardableResult
+    static func resetAndOpenAccessibilitySettings() async -> Bool {
+        /// Outcome of clearing the stale TCC entry before prompting.
+        let resetSucceeded = await resetAccessibilityEntry()
+        if resetSucceeded {
+            try? await Task.sleep(for: tccResetSettleDuration)
+        }
+        openAccessibilitySettingsWithPrompt()
+        return resetSucceeded
+    }
+
+    /// Reads the current process's Code Directory Hash (CDHash) from Security.framework.
+    /// - Returns: Lowercase hex CDHash string, or `nil` when signing metadata cannot be queried.
+    nonisolated private static func currentCodeDirectoryHash() -> String? {
+        /// Dynamic code reference representing the running process.
+        var code: SecCode?
+        guard SecCodeCopySelf([], &code) == errSecSuccess, let code else {
+            return nil
+        }
+        /// Static code reference required by `SecCodeCopySigningInformation`.
+        var staticCode: SecStaticCode?
+        guard SecCodeCopyStaticCode(code, [], &staticCode) == errSecSuccess, let staticCode else {
+            return nil
+        }
+        /// Signing dictionary containing `kSecCodeInfoUnique` (the binary's CDHash).
+        var signingInfo: CFDictionary?
+        guard SecCodeCopySigningInformation(staticCode, [], &signingInfo) == errSecSuccess,
+              let info = signingInfo as? [String: Any],
+              let uniqueData = info[kSecCodeInfoUnique as String] as? Data,
+              !uniqueData.isEmpty else {
+            return nil
+        }
+        return uniqueData.map { String(format: "%02x", $0) }.joined()
     }
 
     /// Sends ⌘V to whichever app has keyboard focus. Call only after the

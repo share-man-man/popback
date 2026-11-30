@@ -74,6 +74,7 @@ targets:
       - path: Popback/Utilities/PasteKeyCode.swift
       - path: Popback/Services/DirectPaste.swift
       - path: Popback/Services/SelectionCopy.swift
+      - path: Popback/Utilities/AccessibilityPermissionRecovery.swift
       - path: Popback/Utilities/DirectPastePermissionGuide.swift
       - path: Popback/Utilities/LocalStateReset.swift
       - path: Popback/Utilities/ClipQueueList.swift

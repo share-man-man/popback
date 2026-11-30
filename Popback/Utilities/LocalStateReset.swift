@@ -64,6 +64,7 @@ enum LocalStateReset {
         onboardingCompletedKey,
         AppUpdateDefaults.lastCheckDateKey,
         AppUpdateDefaults.skippedVersionKey,
+        AccessibilityRecoveryDefaults.pendingUpdateFromFingerprintKey,
     ]
 
     /// UserDefaults keys cleared by `.windowAndCache`.
