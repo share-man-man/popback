@@ -91,7 +91,10 @@ struct GeneralSettingsTab: View {
                     Text("Unlimited").tag(0)
                 }
                 .pickerStyle(.menu)
-                .onChange(of: historyLimit) { appState.clipboardMonitor.applyHistoryRules() }
+                .onChange(of: historyLimit) {
+                    appState.clipboardMonitor.applyHistoryRules()
+                    appState.bumpHistoryRevision()
+                }
 
                 Picker(selection: retentionBinding) {
                     ForEach(HistoryRetention.allCases) { retention in
@@ -181,6 +184,7 @@ struct GeneralSettingsTab: View {
         do {
             try proposed.prune(in: modelContext, limit: 0)
             retention = proposed
+            appState.bumpHistoryRevision()
         } catch {
             NSApp.presentError(error)
         }
@@ -213,6 +217,7 @@ struct GeneralSettingsTab: View {
         ) else {
             return
         }
+        appState.bumpHistoryRevision()
         transferMessage = message
         showTransferAlert = true
     }

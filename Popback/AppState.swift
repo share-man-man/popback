@@ -45,6 +45,8 @@ final class AppState {
     var previewItem: ClipboardItem?
     var panelToast: PanelToast?
     var panelPresentationID = 0
+    /// Incremented whenever persisted clipboard history or pinboard flags change, replacing broad CoreData observers.
+    private(set) var historyRevision = 0
     /// Coordinates leading-edge scroll resets when copies arrive while the panel is closed.
     private var historyScrollResetTracker = HistoryScrollResetTracker()
     /// Monotonic token observed by `CardGridView` to snap its horizontal scroll view to `x = 0` without animation.
@@ -97,6 +99,7 @@ final class AppState {
             self.historyScrollResetTracker.recordCapture(
                 isPanelActivelyPresented: self.panelController.isActivelyPresented
             )
+            self.bumpHistoryRevision()
         }
         clipboardMonitor.start(modelContext: modelContext)
         panelController.onPanelWillHide = { [weak self] in
@@ -162,6 +165,11 @@ final class AppState {
             clipQueue.start()
             if released { SelectionCopy.copy() }
         }
+    }
+
+    /// Notifies visible panel views that persisted clipboard history records were inserted, edited, or deleted.
+    func bumpHistoryRevision() {
+        historyRevision &+= 1
     }
 
     /// Advances `panelPresentationID` and consumes any pending leading-edge scroll reset before the panel's first frame renders.
@@ -267,6 +275,9 @@ final class AppState {
         if options.contains(.excludedApps) {
             clipboardMonitor.loadExcludedApps()
         }
+        if touchesClips {
+            bumpHistoryRevision()
+        }
     }
 
     #if DEBUG
@@ -298,6 +309,7 @@ final class AppState {
             }
             ThumbnailImageCache.clear()
             ClipMetadata.clear()
+            bumpHistoryRevision()
         } catch {
             NSApp.presentError(error)
         }
@@ -311,6 +323,7 @@ final class AppState {
             try DebugDemoSeeder.removeDemoData(from: context)
             ThumbnailImageCache.clear()
             ClipMetadata.clear()
+            bumpHistoryRevision()
         } catch {
             NSApp.presentError(error)
         }
@@ -374,6 +387,7 @@ final class AppState {
             $0.persistentModelID == deletedModelID || $0.isDeleted || $0.modelContext == nil
         }
         searchState.ensureSelection(itemCount: currentFilteredItems.count)
+        bumpHistoryRevision()
         showToast(String(localized: "Deleted. Press \u{2318}Z to undo."), systemImage: "trash")
     }
 
@@ -415,6 +429,7 @@ final class AppState {
         editingClipID = nil
         guard let context = modelContainer?.mainContext, text != item.textContent else { return }
         clipUndo.editText(of: item, to: text, in: context)
+        bumpHistoryRevision()
         showToast(String(localized: "Saved. Press \u{2318}Z to undo."), systemImage: "pencil")
     }
 
@@ -449,6 +464,7 @@ final class AppState {
     @discardableResult
     func undoDeletion() -> Bool {
         guard let context = modelContainer?.mainContext, clipUndo.undo(in: context) else { return false }
+        bumpHistoryRevision()
         showToast(String(localized: "Restored"), systemImage: "arrow.uturn.backward")
         return true
     }

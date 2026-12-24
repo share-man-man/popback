@@ -62,7 +62,8 @@ struct PinboardGridView: View {
                     onScrollToLeading: {
                         appState.searchState.selectLeadingForEdgeScrollButton()
                     }
-                ) { size, proxy in
+                ) { size in
+                    // Keep `ForEach` as the direct child of `LazyHGrid` so card virtualization stays lazy.
                     ForEach(visibleRows) { row in
                         cardView(
                             entry: row.entry,
@@ -87,9 +88,8 @@ struct PinboardGridView: View {
                         }
                         .id(row.id)
                     }
-                    .background {
-                        PinboardSelectionScrollObserver(rows: visibleRows, proxy: proxy)
-                    }
+                } scrollObserver: { proxy in
+                    PinboardSelectionScrollObserver(rows: visibleRows, proxy: proxy)
                 }
                 .onAppear {
                     syncNavigationItems(visibleRows.map(\.item))

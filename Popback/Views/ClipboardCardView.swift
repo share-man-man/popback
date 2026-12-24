@@ -432,6 +432,7 @@ struct ClipboardCardView: View {
         modelContext.insert(entry)
         item.isPinned = true
         try? modelContext.save()
+        appState.bumpHistoryRevision()
     }
 
     private func deleteItem() {

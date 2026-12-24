@@ -122,16 +122,13 @@ enum ClipMetadata {
         }
 
         // Fallback for legacy image records created before image dimension columns existed.
-        /// External image bytes faulted once for legacy records.
+        // Cache in memory only without mutating `@Model` properties during SwiftUI `View.body` evaluation.
+        /// External image bytes faulted once per session for legacy pre-migration records.
         let data = item.rawData
         /// Total byte length of the legacy payload.
         let byteCount = Int64(data.count)
         /// Parsed ImageIO header properties.
         let info = readImageInfo(from: data, byteCount: byteCount)
-        item.rawByteCount = byteCount
-        item.imagePixelWidth = info?.pixelWidth
-        item.imagePixelHeight = info?.pixelHeight
-        item.imageFormatName = info?.formatName
         let summary = CachedImageSummary(info: info, byteCount: byteCount)
         imageSummaryCache[item.id] = summary
         return summary

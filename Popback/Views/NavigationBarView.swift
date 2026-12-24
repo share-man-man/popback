@@ -1,5 +1,4 @@
 // Modified for Popback on 2026-11-27. SPDX-License-Identifier: GPL-3.0-only
-import CoreData
 import SwiftUI
 import SwiftData
 import UniformTypeIdentifiers
@@ -60,9 +59,8 @@ struct NavigationBarView: View {
                 refreshClearableHistoryState()
             }
         }
-        .onReceive(NotificationCenter.default.publisher(for: .NSManagedObjectContextObjectsDidChange)) { notification in
-            guard appState.panelController.isVisible,
-                  Self.hasRelevantStoreMutation(notification) else { return }
+        .onChange(of: appState.historyRevision) { _, _ in
+            guard appState.panelController.isVisible else { return }
             refreshClearableHistoryState()
         }
         .onChange(of: pinboards.map(\.id)) { _, ids in
@@ -433,20 +431,6 @@ struct NavigationBarView: View {
         hasClearableHistory = HistoryRetention.hasClearableItems(in: modelContext)
     }
 
-    /// Filters CoreData change notifications down to real object insertions, updates, or deletions.
-    /// - Parameter notification: Notification emitted by the backing `NSManagedObjectContext`.
-    /// - Returns: `true` when persistent objects were mutated.
-    static func hasRelevantStoreMutation(_ notification: Notification) -> Bool {
-        guard let userInfo = notification.userInfo else { return false }
-        if userInfo[NSInvalidatedAllObjectsKey] != nil { return true }
-        for key in [NSInsertedObjectsKey, NSUpdatedObjectsKey, NSDeletedObjectsKey, NSRefreshedObjectsKey] {
-            if let objects = userInfo[key] as? Set<NSManagedObject>, !objects.isEmpty {
-                return true
-            }
-        }
-        return false
-    }
-
     /// A tab dragged leftward lands before the tab under the pointer, one
     /// dragged rightward after it, so every gap is reachable. nil over itself.
     private func landingEdge(on target: UUID) -> HorizontalEdge? {
@@ -574,6 +558,7 @@ struct NavigationBarView: View {
         modelContext.insert(entry)
         item.isPinned = true
         try? modelContext.save()
+        appState.bumpHistoryRevision()
         return .added(pinboard.name)
     }
 

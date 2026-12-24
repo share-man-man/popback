@@ -1,6 +1,5 @@
 // Paginated horizontal history card grid with SQLite predicate pushdown and cell-scoped selection observation.
 import AppKit
-import CoreData
 import SwiftData
 import SwiftUI
 
@@ -27,6 +26,8 @@ struct CardGridView: View {
     @State private var rows: [IndexedHistoryRow] = []
     /// Current pagination cap, expanded seamlessly as the user scrolls or navigates near the end.
     @State private var fetchLimit: Int = SearchState.initialFetchBatchSize
+    /// Guards pagination so a single loaded page never triggers re-entrant expansion more than once.
+    @State private var lastExpandedFromCount: Int = 0
     /// Whether additional matching history records exist beyond `fetchLimit`.
     @State private var hasMorePages: Bool = false
     /// Last `historyScrollResetGeneration` applied to this grid, detecting new-copy leading resets on presentation.
@@ -52,11 +53,12 @@ struct CardGridView: View {
                 )
             } else {
                 PanelCardGrid(
-                    scrollResetGeneration: appState.historyScrollResetGeneration,
                     onScrollToLeading: {
                         appState.searchState.selectLeadingForEdgeScrollButton()
                     }
-                ) { size, proxy in
+                ) { size in
+                    // `ForEach` MUST remain the direct, unwrapped child of `LazyHGrid` so SwiftUI
+                    // lazily materializes only the ~8 visible cards instead of the entire page.
                     ForEach(visibleRows) { row in
                         HistoryCardCell(
                             row: row,
@@ -71,16 +73,15 @@ struct CardGridView: View {
                         )
                         .id(row.id)
                     }
-                    .background {
-                        HistorySelectionScrollObserver(
-                            rows: visibleRows,
-                            proxy: proxy,
-                            resetGeneration: appState.historyScrollResetGeneration,
-                            onApproachEnd: { selectedIdx in
-                                loadNextPageIfNeeded(approachingIndex: selectedIdx)
-                            }
-                        )
-                    }
+                } scrollObserver: { proxy in
+                    HistorySelectionScrollObserver(
+                        rows: visibleRows,
+                        proxy: proxy,
+                        resetGeneration: appState.historyScrollResetGeneration,
+                        onApproachEnd: { selectedIdx in
+                            loadNextPageIfNeeded(approachingIndex: selectedIdx)
+                        }
+                    )
                 }
             }
         }
@@ -125,12 +126,11 @@ struct CardGridView: View {
                 reloadItems(resetPagination: true)
             }
         }
-        .onReceive(NotificationCenter.default.publisher(for: .NSManagedObjectContextObjectsDidChange)) { notification in
+        .onChange(of: appState.historyRevision) { _, _ in
             // Skip background query & UI work completely while the panel is hidden; `panelPresentationID`
             // reloads the latest page on demand when the user summons the panel.
             guard appState.panelController.isVisible,
-                  appState.selectedTab == .history,
-                  NavigationBarView.hasRelevantStoreMutation(notification) else {
+                  appState.selectedTab == .history else {
                 return
             }
             reloadItems(resetPagination: false)
@@ -146,6 +146,7 @@ struct CardGridView: View {
     private func reloadItems(resetPagination: Bool) {
         if resetPagination {
             fetchLimit = SearchState.initialFetchBatchSize
+            lastExpandedFromCount = 0
         }
         /// Active page limit for this query pass.
         let activeLimit = fetchLimit
@@ -161,15 +162,21 @@ struct CardGridView: View {
         applyLoadedItems(pageItems)
     }
 
-    /// Expands `fetchLimit` seamlessly when scrolling or keyboard navigation approaches the tail of loaded cards.
+    /// Expands `fetchLimit` once per page boundary when scrolling or keyboard navigation nears the loaded tail.
     /// - Parameter approachingIndex: Zero-based index of the card currently appearing or selected.
     private func loadNextPageIfNeeded(approachingIndex: Int) {
+        /// Loaded row count at this moment.
+        let currentCount = rows.count
         guard hasMorePages,
-              approachingIndex >= max(0, rows.count - SearchState.paginationPrefetchThreshold) else {
+              currentCount > lastExpandedFromCount,
+              approachingIndex >= max(0, currentCount - SearchState.paginationPrefetchThreshold) else {
             return
         }
+        lastExpandedFromCount = currentCount
         fetchLimit += SearchState.fetchBatchIncrement
-        reloadItems(resetPagination: false)
+        Task { @MainActor in
+            reloadItems(resetPagination: false)
+        }
     }
 
     /// Rebuilds `rows` once per data change and synchronizes `AppState` keyboard navigation state.
@@ -266,12 +273,11 @@ private struct HistorySelectionScrollObserver: View {
             .frame(width: 0, height: 0)
             .allowsHitTesting(false)
             .onChange(of: resetGeneration) { _, _ in
-                guard let firstRow = rows.first else { return }
-                /// Disabled-animation transaction snapping `ScrollViewReader` to the first card immediately.
+                /// Disabled-animation transaction snapping `ScrollViewReader` to the `x = 0` leading anchor immediately.
                 var transaction = Transaction(animation: nil)
                 transaction.disablesAnimations = true
                 withTransaction(transaction) {
-                    proxy.scrollTo(firstRow.id, anchor: .leading)
+                    proxy.scrollTo(panelCardGridLeadingAnchorID, anchor: .leading)
                 }
             }
             .onChange(of: appState.searchState.selectedIndex) { _, newIndex in
@@ -280,11 +286,11 @@ private struct HistorySelectionScrollObserver: View {
                     return
                 }
                 if appState.searchState.consumeInstantScrollReset() {
-                    /// Disabled-animation transaction for instant pre-presentation selection resets.
+                    /// Disabled-animation transaction snapping to the `x = 0` leading anchor on presentation reset.
                     var transaction = Transaction(animation: nil)
                     transaction.disablesAnimations = true
                     withTransaction(transaction) {
-                        proxy.scrollTo(rows[idx].id, anchor: .leading)
+                        proxy.scrollTo(panelCardGridLeadingAnchorID, anchor: .leading)
                     }
                     return
                 }

@@ -69,22 +69,6 @@ final class HistoryScrollResetTrackerTests: XCTestCase {
         XCTAssertFalse(searchState.consumeInstantScrollReset())
     }
 
-    func testSnapToLeadingEdgeSynchronouslyResetsHorizontalNSScrollViewOffset() {
-        /// Backing horizontal scroll view simulating a shelf scrolled 1,840pt to the right.
-        let scrollView = NSScrollView(frame: NSRect(x: 0, y: 0, width: 800, height: 260))
-        /// Wide document view representing dozens of horizontal cards.
-        let documentView = NSView(frame: NSRect(x: 0, y: 0, width: 5000, height: 260))
-        scrollView.documentView = documentView
-
-        scrollView.contentView.scroll(to: NSPoint(x: 1840, y: 12))
-        scrollView.reflectScrolledClipView(scrollView.contentView)
-        XCTAssertEqual(scrollView.contentView.bounds.origin.x, 1840)
-
-        HistoryScrollResetTracker.snapToLeadingEdge(scrollView)
-        XCTAssertEqual(scrollView.contentView.bounds.origin.x, 0)
-        XCTAssertEqual(scrollView.contentView.bounds.origin.y, 12)
-    }
-
     func testLeadingScrollVisibilityThresholdIgnoresRestingAndBounceJitter() {
         // Resting at start or elastic bounce to the right (positive minX) hides the button.
         XCTAssertFalse(DesignTokens.Grid.isScrolledPastLeading(contentMinX: 0))

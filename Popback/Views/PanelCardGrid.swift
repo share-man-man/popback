@@ -1,22 +1,21 @@
 // Shared horizontal card shelf with pure-SwiftUI scroll-departure detection and a flush left-edge return button.
-import AppKit
 import SwiftUI
 
 /// Coordinate space of `PanelCardGrid`'s `ScrollView`, kept at file scope so the `@Sendable`
 /// `onGeometryChange` transform closure never captures generic or `@MainActor` view types.
 private let panelCardGridScrollSpace = "popbackPanelCardGridScrollSpace"
 
-/// Invisible leading anchor pinned at `x = 0` (outside horizontal card padding) for smooth scroll-to-start.
-private let panelCardGridLeadingAnchorID = "popbackPanelCardGridLeadingAnchor"
+/// Invisible leading anchor pinned at `x = 0` (outside horizontal card padding) for leading-edge resets and scroll-to-start.
+let panelCardGridLeadingAnchorID = "popbackPanelCardGridLeadingAnchor"
 
 /// The horizontal card row shared by clipboard history and pinboards.
-struct PanelCardGrid<Content: View>: View {
-    /// Monotonic token snapping the backing `NSScrollView` to `x = 0` synchronously when incremented.
-    var scrollResetGeneration: Int = 0
+struct PanelCardGrid<Content: View, Observer: View>: View {
     /// Optional callback invoked when the user clicks the flush left-edge "Scroll to Start" button.
     var onScrollToLeading: (() -> Void)? = nil
-    /// Builds the cards at the size determined by the panel height, sharing the active `ScrollViewProxy`.
-    @ViewBuilder let content: (CGSize, ScrollViewProxy) -> Content
+    /// Builds the cards directly inside `LazyHGrid` (must remain an unwrapped `ForEach` so lazy virtualization stays intact).
+    @ViewBuilder let content: (CGSize) -> Content
+    /// Zero-size scroll observer placed outside `LazyHGrid` with access to the enclosing `ScrollViewProxy`.
+    @ViewBuilder let scrollObserver: (ScrollViewProxy) -> Observer
 
     /// Flips only when `contentMinX` crosses `-scrollToLeadingThreshold` (zero redraws mid-scroll).
     @State private var isScrolledPastLeading = false
@@ -39,10 +38,7 @@ struct PanelCardGrid<Content: View>: View {
                 ZStack(alignment: .topLeading) {
                     ScrollView(.horizontal) {
                         LazyHGrid(rows: [GridItem(.fixed(height))], spacing: DesignTokens.Grid.cardSpacing) {
-                            content(size, proxy)
-                        }
-                        .background {
-                            EnclosingScrollOriginResetBridge(resetGeneration: scrollResetGeneration)
+                            content(size)
                         }
                         .frame(height: height)
                         .padding(.horizontal, DesignTokens.Grid.horizontalPadding)
@@ -67,6 +63,8 @@ struct PanelCardGrid<Content: View>: View {
                     .coordinateSpace(.named(panelCardGridScrollSpace))
                     // Allow card shadows to extend above the row on hover and selection.
                     .scrollClipDisabled()
+
+                    scrollObserver(proxy)
 
                     if isScrolledPastLeading {
                         LeadingEdgeScrollTab {
@@ -161,37 +159,5 @@ private struct LeadingEdgeScrollTab: View {
         }
         .help(String(localized: "Scroll to Start"))
         .accessibilityLabel(Text("Scroll to Start"))
-    }
-}
-
-/// Persistent zero-size AppKit probe inside `ScrollView(.horizontal)` content (never unmounted by `LazyHGrid`)
-/// that snaps `enclosingScrollView` back to `x = 0` synchronously before the panel's first frame flushes.
-private struct EnclosingScrollOriginResetBridge: NSViewRepresentable {
-    /// Monotonic token incremented whenever the shelf must snap back to its leading edge.
-    let resetGeneration: Int
-
-    func makeCoordinator() -> Coordinator {
-        Coordinator(appliedGeneration: resetGeneration)
-    }
-
-    func makeNSView(context: Context) -> NSView {
-        NSView(frame: .zero)
-    }
-
-    func updateNSView(_ nsView: NSView, context: Context) {
-        guard context.coordinator.appliedGeneration != resetGeneration else { return }
-        context.coordinator.appliedGeneration = resetGeneration
-        if let scrollView = nsView.enclosingScrollView {
-            HistoryScrollResetTracker.snapToLeadingEdge(scrollView)
-        }
-    }
-
-    final class Coordinator {
-        /// Last generation applied to the enclosing `NSScrollView`.
-        var appliedGeneration: Int
-
-        init(appliedGeneration: Int) {
-            self.appliedGeneration = appliedGeneration
-        }
     }
 }
