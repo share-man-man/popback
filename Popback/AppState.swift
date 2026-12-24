@@ -45,6 +45,10 @@ final class AppState {
     var previewItem: ClipboardItem?
     var panelToast: PanelToast?
     var panelPresentationID = 0
+    /// Coordinates leading-edge scroll resets when copies arrive while the panel is closed.
+    private var historyScrollResetTracker = HistoryScrollResetTracker()
+    /// Monotonic token observed by `CardGridView` to snap its horizontal scroll view to `x = 0` without animation.
+    var historyScrollResetGeneration: Int { historyScrollResetTracker.generation }
     var draggedClipboardItemID: UUID?
     /// Set while a card is dragged out of a pinboard, so dropping it on
     /// another pinboard's tab moves it there instead of copying it.
@@ -88,7 +92,11 @@ final class AppState {
         clipQueue.attach(to: self)
         URLCommandHandler.shared.install(appState: self)
         clipboardMonitor.onCapture = { [weak self] item in
-            self?.clipQueue.capture(item)
+            guard let self else { return }
+            self.clipQueue.capture(item)
+            self.historyScrollResetTracker.recordCapture(
+                isPanelActivelyPresented: self.panelController.isActivelyPresented
+            )
         }
         clipboardMonitor.start(modelContext: modelContext)
         panelController.onPanelWillHide = { [weak self] in
@@ -156,8 +164,17 @@ final class AppState {
         }
     }
 
-    func markPanelPresented() {
+    /// Advances `panelPresentationID` and consumes any pending leading-edge scroll reset before the panel's first frame renders.
+    /// - Returns: `true` when the history shelf should snap back to the leading card immediately.
+    @discardableResult
+    func preparePanelForPresentation() -> Bool {
         panelPresentationID += 1
+        /// Whether a new copy or explicit state reset occurred while the panel was closed.
+        let shouldReset = historyScrollResetTracker.consumeForPresentation()
+        if shouldReset, selectedTab == .history {
+            searchState.snapSelectionToLeading()
+        }
+        return shouldReset
     }
 
     func selectForPreview(_ item: ClipboardItem?) {
@@ -226,6 +243,7 @@ final class AppState {
             editingClipID = nil
             searchState.reset()
             selectedTab = .history
+            historyScrollResetTracker.requestResetOnNextPresentation()
         }
 
         if let context = modelContainer?.mainContext {
@@ -307,6 +325,7 @@ final class AppState {
         editingClipID = nil
         searchState.reset()
         selectedTab = .history
+        historyScrollResetTracker.requestResetOnNextPresentation()
     }
     #endif
 
@@ -444,6 +463,7 @@ final class AppState {
         if resetState {
             searchState.reset()
             selectedTab = .history
+            historyScrollResetTracker.requestResetOnNextPresentation()
         }
         panelController.hidePanel(then: completion)
     }

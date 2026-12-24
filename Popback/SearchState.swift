@@ -18,6 +18,8 @@ final class SearchState {
     var sourceApp: SourceApp?
     var dateFilter: DateFilter = .all
     var selectedIndex: Int? = nil
+    /// Suppresses smooth scroll animation when snapping selection back to index `0` before the panel appears.
+    var pendingInstantScrollReset: Bool = false
 
     private var debounceTask: Task<Void, Never>?
 
@@ -114,7 +116,30 @@ final class SearchState {
         searchText = ""
         debouncedSearchText = ""
         clearFilters()
+        pendingInstantScrollReset = false
         debounceTask?.cancel()
+    }
+
+    /// Snaps keyboard selection back to the first card while suppressing animated scrolling on presentation.
+    /// - Parameter itemCount: Number of currently loaded items; `nil` unconditionally selects `0` when non-empty later.
+    func snapSelectionToLeading(itemCount: Int? = nil) {
+        if let itemCount, itemCount <= 0 {
+            selectedIndex = nil
+            pendingInstantScrollReset = false
+            return
+        }
+        if selectedIndex != 0 {
+            pendingInstantScrollReset = true
+            selectedIndex = 0
+        }
+    }
+
+    /// Consumes and clears the one-shot instant scroll flag so subsequent arrow-key moves animate normally.
+    /// - Returns: `true` if the latest selection change was an instant leading-edge reset.
+    func consumeInstantScrollReset() -> Bool {
+        guard pendingInstantScrollReset else { return false }
+        pendingInstantScrollReset = false
+        return true
     }
 
     func clearSearch() {

@@ -1,4 +1,5 @@
 // Paginated horizontal history card grid with SQLite predicate pushdown and cell-scoped selection observation.
+import AppKit
 import CoreData
 import SwiftData
 import SwiftUI
@@ -28,6 +29,8 @@ struct CardGridView: View {
     @State private var fetchLimit: Int = SearchState.initialFetchBatchSize
     /// Whether additional matching history records exist beyond `fetchLimit`.
     @State private var hasMorePages: Bool = false
+    /// Last `historyScrollResetGeneration` applied to this grid, detecting new-copy leading resets on presentation.
+    @State private var appliedScrollResetGeneration: Int = 0
 
     /// Active rows whose backing SwiftData models are still attached, guarding against deleted frames before reload.
     private var liveRows: [IndexedHistoryRow] {
@@ -49,7 +52,7 @@ struct CardGridView: View {
                 )
             } else {
                 ScrollViewReader { proxy in
-                    PanelCardGrid { size in
+                    PanelCardGrid(scrollResetGeneration: appState.historyScrollResetGeneration) { size in
                         ForEach(visibleRows) { row in
                             HistoryCardCell(
                                 row: row,
@@ -69,6 +72,7 @@ struct CardGridView: View {
                         HistorySelectionScrollObserver(
                             rows: visibleRows,
                             proxy: proxy,
+                            resetGeneration: appState.historyScrollResetGeneration,
                             onApproachEnd: { selectedIdx in
                                 loadNextPageIfNeeded(approachingIndex: selectedIdx)
                             }
@@ -83,9 +87,19 @@ struct CardGridView: View {
             }
         }
         .onChange(of: appState.panelPresentationID) { _, _ in
-            if appState.selectedTab == .history {
-                // Reset to a compact initial page whenever the panel opens unless the user is mid-search.
-                reloadItems(resetPagination: !appState.searchState.isActive)
+            /// Whether a new copy (or paste reset) occurred while the panel was closed.
+            let shouldResetToLeading = appState.historyScrollResetGeneration != appliedScrollResetGeneration
+            if shouldResetToLeading {
+                appliedScrollResetGeneration = appState.historyScrollResetGeneration
+                // Always refresh the first page of History even if currently on a Pinboard tab so
+                // switching back to History later lands cleanly on the newest card.
+                reloadItems(resetPagination: true)
+                if appState.selectedTab == .history {
+                    appState.searchState.snapSelectionToLeading(itemCount: rows.count)
+                }
+            } else if appState.selectedTab == .history {
+                // No copies arrived while closed: keep the user's loaded pagination depth and scroll offset intact.
+                reloadItems(resetPagination: false)
             }
         }
         .onChange(of: appState.searchState.debouncedSearchText) { _, _ in
@@ -119,6 +133,7 @@ struct CardGridView: View {
             reloadItems(resetPagination: false)
         }
         .onAppear {
+            appliedScrollResetGeneration = appState.historyScrollResetGeneration
             reloadItems(resetPagination: true)
         }
     }
@@ -236,6 +251,8 @@ private struct HistorySelectionScrollObserver: View {
     let rows: [IndexedHistoryRow]
     /// Scroll proxy controlling the enclosing horizontal `PanelCardGrid`.
     let proxy: ScrollViewProxy
+    /// Monotonic leading-reset token triggered when new copies arrive while the panel was closed.
+    let resetGeneration: Int
     /// Pagination prefetch callback triggered when keyboard navigation approaches the end of the page.
     let onApproachEnd: (Int) -> Void
 
@@ -245,8 +262,26 @@ private struct HistorySelectionScrollObserver: View {
         Color.clear
             .frame(width: 0, height: 0)
             .allowsHitTesting(false)
+            .onChange(of: resetGeneration) { _, _ in
+                guard let firstRow = rows.first else { return }
+                /// Disabled-animation transaction snapping `ScrollViewReader` to the first card immediately.
+                var transaction = Transaction(animation: nil)
+                transaction.disablesAnimations = true
+                withTransaction(transaction) {
+                    proxy.scrollTo(firstRow.id, anchor: .leading)
+                }
+            }
             .onChange(of: appState.searchState.selectedIndex) { _, newIndex in
                 guard let idx = newIndex, idx < rows.count else { return }
+                if appState.searchState.consumeInstantScrollReset() {
+                    /// Disabled-animation transaction for instant pre-presentation selection resets.
+                    var transaction = Transaction(animation: nil)
+                    transaction.disablesAnimations = true
+                    withTransaction(transaction) {
+                        proxy.scrollTo(rows[idx].id, anchor: .leading)
+                    }
+                    return
+                }
                 onApproachEnd(idx)
                 withAnimation(.easeOut(duration: 0.15)) {
                     proxy.scrollTo(rows[idx].id, anchor: .center)

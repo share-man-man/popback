@@ -27,6 +27,8 @@ final class PanelController {
     private(set) var isVisible: Bool = false
     /// The window is still visible while its content slides out.
     private var isHiding = false
+    /// `true` only while the panel is presented on screen and not currently sliding closed.
+    var isActivelyPresented: Bool { isVisible && !isHiding }
     /// Whether to present again after the slide and its close callbacks finish.
     private var reopenAfterHiding = false
     /// Paste and Settings actions wait until the window has left the screen.
@@ -237,6 +239,11 @@ final class PanelController {
         guard !isVisible else { return }
         panel?.makeFirstResponder(nil)
 
+        // Mark visible and consume any pending leading-edge scroll reset BEFORE laying out and flushing
+        // the parked first frame, so the shelf is already at `x = 0` before sliding onto the screen.
+        isVisible = true
+        appState.preparePanelForPresentation()
+
         // Ordering a window in is not instant: the window server needs a
         // composited frame before anything reaches the screen. Starting the
         // slide in this same turn meant the easeOut curve was already most of
@@ -245,6 +252,7 @@ final class PanelController {
         // out now, then start the slide on the next main actor turn so the
         // whole curve happens on screen. `hidePanel` never had this problem
         // because its window is already visible when it animates.
+        panel?.contentView?.layoutSubtreeIfNeeded()
         panel?.contentView?.displayIfNeeded()
         CATransaction.flush()
 
@@ -252,8 +260,6 @@ final class PanelController {
             slideContentIn()
         }
 
-        isVisible = true
-        appState.markPanelPresented()
         observeMenuTracking()
         installClickMonitor()
         installMouseMonitor()
