@@ -1,8 +1,16 @@
+import SwiftData
 import SwiftUI
 
 @MainActor
 @Observable
 final class SearchState {
+    /// Initial number of history cards loaded into the horizontal shelf when opening the panel.
+    nonisolated static let initialFetchBatchSize = 200
+    /// Number of additional history cards appended each time scrolling approaches the loaded tail.
+    nonisolated static let fetchBatchIncrement = 200
+    /// Distance from the end of the loaded batch at which the next page is prefetched seamlessly.
+    nonisolated static let paginationPrefetchThreshold = 24
+
     var searchText: String = ""
     var debouncedSearchText: String = ""
     var selectedContentTypes: Set<ContentType> = []
@@ -143,23 +151,138 @@ final class SearchState {
         }
 
         return items.filter { item in
-            if let sourceApp, SourceApp(item) != sourceApp {
-                return false
-            }
-            if let startDate, item.copiedAt < startDate {
-                return false
-            }
-
-            if !contentTypes.isEmpty, !contentTypes.contains(item.contentType) {
-                return false
-            }
-
-            if !query.isEmpty {
-                return item.matchesSearchQuery(query)
-            }
-
-            return true
+            matchesActiveCriteria(item, startDate: startDate, query: query)
         }
+    }
+
+    /// Queries SwiftData directly with pushed-down predicates and a bounded page size so thousands of
+    /// historical clips do not have to be materialized in memory at once.
+    /// - Parameters:
+    ///   - context: SwiftData context containing `ClipboardItem` records.
+    ///   - limit: Maximum number of matching newest-first items to return.
+    /// - Returns: Newest-first matching `ClipboardItem` array capped at `limit`.
+    func fetchFilteredItems(in context: ModelContext, limit: Int) throws -> [ClipboardItem] {
+        guard limit > 0 else { return [] }
+
+        ///Newest-first sort order shared across all history fetches.
+        let sortOrder = [SortDescriptor(\ClipboardItem.copiedAt, order: .reverse)]
+
+        // Fast path (~95% of panel opens): no search or filter active -> pure `ORDER BY copiedAt DESC LIMIT N`.
+        if !hasFilters && debouncedSearchText.isEmpty {
+            var descriptor = FetchDescriptor<ClipboardItem>(sortBy: sortOrder)
+            descriptor.fetchLimit = limit
+            return try context.fetch(descriptor)
+        }
+
+        /// Lower timestamp bound; `.distantPast` acts as an unconditional lower bound when `.all` is active.
+        let lowerBound = dateFilter.startDate ?? .distantPast
+        /// Active search query after debounce.
+        let query = debouncedSearchText
+        /// Whether post-fetch refinement is needed for multi-type sets or legacy/unbundled source matching.
+        let needsPostFilter = !selectedContentTypes.isEmpty || isNonBundleSourceFilter
+
+        /// Pushed-down SQLite predicate handling date, text search, and bundle ID filtering in native C/SQLite.
+        let predicate = buildPushedDownPredicate(lowerBound: lowerBound, query: query)
+
+        if !needsPostFilter {
+            var descriptor = FetchDescriptor<ClipboardItem>(predicate: predicate, sortBy: sortOrder)
+            descriptor.fetchLimit = limit
+            return try context.fetch(descriptor)
+        }
+
+        // Cursor-paged scan when secondary filters (content-type set or unbundled source) are combined,
+        // stopping as soon as `limit` matching clips are collected without loading the entire table.
+        /// Page size per SQLite cursor step during composite filtering.
+        let chunkSize = max(limit * 2, Self.initialFetchBatchSize)
+        var offset = 0
+        var collected: [ClipboardItem] = []
+        collected.reserveCapacity(min(limit, Self.initialFetchBatchSize))
+
+        while collected.count < limit {
+            var descriptor = FetchDescriptor<ClipboardItem>(predicate: predicate, sortBy: sortOrder)
+            descriptor.fetchOffset = offset
+            descriptor.fetchLimit = chunkSize
+            /// Current SQLite page of candidate clips.
+            let batch = try context.fetch(descriptor)
+            if batch.isEmpty { break }
+
+            for item in batch where matchesActiveCriteria(item, startDate: dateFilter.startDate, query: query) {
+                collected.append(item)
+                if collected.count == limit { break }
+            }
+
+            if batch.count < chunkSize { break }
+            offset += batch.count
+        }
+
+        return collected
+    }
+
+    /// Whether `sourceApp` requires checking empty/nil bundle fallback rules after the SQLite predicate.
+    private var isNonBundleSourceFilter: Bool {
+        switch sourceApp {
+        case .name, .unknown:
+            return true
+        case .bundle, nil:
+            return false
+        }
+    }
+
+    /// Builds a compact SwiftData `#Predicate` pushing high-selectivity date, bundle ID, and text search down to SQLite.
+    /// - Parameters:
+    ///   - lowerBound: Minimum `copiedAt` date.
+    ///   - query: Debounced search query string.
+    /// - Returns: SQLite-translatable `Predicate<ClipboardItem>`.
+    private func buildPushedDownPredicate(lowerBound: Date, query: String) -> Predicate<ClipboardItem> {
+        if case .bundle(let bundleID) = sourceApp {
+            if query.isEmpty {
+                return #Predicate<ClipboardItem> { item in
+                    item.copiedAt >= lowerBound && item.sourceAppBundleId == bundleID
+                }
+            }
+            return #Predicate<ClipboardItem> { item in
+                item.copiedAt >= lowerBound &&
+                item.sourceAppBundleId == bundleID && (
+                    item.textContent?.localizedStandardContains(query) == true ||
+                    item.userTitle?.localizedStandardContains(query) == true
+                )
+            }
+        }
+
+        if query.isEmpty {
+            return #Predicate<ClipboardItem> { item in
+                item.copiedAt >= lowerBound
+            }
+        }
+
+        return #Predicate<ClipboardItem> { item in
+            item.copiedAt >= lowerBound && (
+                item.textContent?.localizedStandardContains(query) == true ||
+                item.userTitle?.localizedStandardContains(query) == true
+            )
+        }
+    }
+
+    /// Evaluates all active filter criteria against a candidate `ClipboardItem`.
+    /// - Parameters:
+    ///   - item: Candidate clipboard item.
+    ///   - startDate: Optional lower date bound from `dateFilter`.
+    ///   - query: Active debounced search text.
+    /// - Returns: `true` if `item` satisfies every active filter.
+    private func matchesActiveCriteria(_ item: ClipboardItem, startDate: Date?, query: String) -> Bool {
+        if let sourceApp, SourceApp(item) != sourceApp {
+            return false
+        }
+        if let startDate, item.copiedAt < startDate {
+            return false
+        }
+        if !selectedContentTypes.isEmpty, !selectedContentTypes.contains(item.contentType) {
+            return false
+        }
+        if !query.isEmpty {
+            return item.matchesSearchQuery(query)
+        }
+        return true
     }
 
     func moveSelection(by offset: Int, maxIndex: Int) {
@@ -190,7 +313,7 @@ private extension ClipboardItem {
         // Source app names are left out: the card doesn't show the app name,
         // so a clip matching only through it (a clip from "Aside" for "a")
         // looked like a wrong result.
-        textContent?.localizedCaseInsensitiveContains(query) == true ||
-        userTitle?.localizedCaseInsensitiveContains(query) == true
+        textContent?.localizedStandardContains(query) == true ||
+        userTitle?.localizedStandardContains(query) == true
     }
 }

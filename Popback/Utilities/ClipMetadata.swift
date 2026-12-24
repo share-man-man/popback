@@ -1,18 +1,29 @@
+// Caches lightweight image and file card footer metadata so scrolling never faults external blobs.
 import Foundation
 import ImageIO
 import UniformTypeIdentifiers
 
-/// Facts about a clip that its card footer shows but the clip doesn't store:
-/// an image's pixel size and format, a file's size. Each is read once per clip
-/// and cached, since cards are redrawn often while the panel scrolls.
+/// Facts about a clip that its card footer shows without faulting external image payloads on every redraw.
 @MainActor
 enum ClipMetadata {
-    /// Pixel size and file format of an image clip.
-    struct ImageInfo {
+    /// Pixel dimensions, format name, and encoded byte size of an image clip.
+    struct ImageInfo: Equatable, Sendable {
+        /// Orientation-adjusted width in pixels.
         let pixelWidth: Int
+        /// Orientation-adjusted height in pixels.
         let pixelHeight: Int
-        /// Short format name such as "PNG" or "JPEG", if known.
+        /// Short format name such as `"PNG"` or `"JPEG"`, if known.
         let formatName: String?
+        /// Size of the stored image payload in bytes.
+        let byteCount: Int64
+    }
+
+    /// Cached image summary allowing corrupt/unparseable images to remember their byte count without re-reading `rawData`.
+    private struct CachedImageSummary {
+        /// Decoded header facts, or `nil` when ImageIO could not parse the image header.
+        let info: ImageInfo?
+        /// Stored byte size used for fallback formatting when `info` is `nil`.
+        let byteCount: Int64
     }
 
     /// What a file clip points to on disk.
@@ -25,20 +36,48 @@ enum ClipMetadata {
         case missing
     }
 
-    /// Image facts by clip ID. `nil` values record images that couldn't be read.
-    private static var imageInfoCache: [UUID: ImageInfo?] = [:]
-    /// File facts by clip ID.
+    /// Image summaries keyed by clip ID so redraws and hover animations never touch `item.rawData`.
+    private static var imageSummaryCache: [UUID: CachedImageSummary] = [:]
+    /// File facts keyed by clip ID.
     private static var fileInfoCache: [UUID: FileInfo] = [:]
 
-    /// Reads the image's size and format from its header, without decoding it.
+    /// Extracts image header metadata directly from in-memory `rawData` at capture time and populates both
+    /// the persisted model columns and the in-memory cache.
+    /// - Parameters:
+    ///   - item: Image `ClipboardItem` being created or updated.
+    ///   - rawData: In-memory image bytes already held by the caller.
+    static func populateImageMetadata(on item: ClipboardItem, from rawData: Data) {
+        /// Byte length of the in-memory payload.
+        let byteCount = Int64(rawData.count)
+        /// Header metadata parsed via ImageIO without full pixel decompression.
+        let info = readImageInfo(from: rawData, byteCount: byteCount)
+        item.rawByteCount = byteCount
+        item.imagePixelWidth = info?.pixelWidth
+        item.imagePixelHeight = info?.pixelHeight
+        item.imageFormatName = info?.formatName
+        imageSummaryCache[item.id] = CachedImageSummary(info: info, byteCount: byteCount)
+    }
+
+    /// Returns image dimensions and format without faulting `item.rawData` when persisted or cached metadata exists.
     /// - Parameter item: An image clip.
+    /// - Returns: `ImageInfo` when available, or `nil` if the payload is not a readable image.
     static func imageInfo(for item: ClipboardItem) -> ImageInfo? {
-        if let cached = imageInfoCache[item.id] {
-            return cached
-        }
-        let info = readImageInfo(from: item.rawData)
-        imageInfoCache[item.id] = info
-        return info
+        resolvedImageSummary(for: item).info
+    }
+
+    /// Builds the localized footer string (`"PNG · 1920 × 1080 · 828 KB"`) without faulting `item.rawData`
+    /// once metadata has been captured or cached.
+    /// - Parameter item: An image clip.
+    /// - Returns: Formatted footer summary string.
+    static func imageFooterSummary(for item: ClipboardItem) -> String {
+        /// Cached or persisted image summary.
+        let summary = resolvedImageSummary(for: item)
+        /// Human-readable file size string.
+        let sizeText = ByteCountFormatter.string(fromByteCount: summary.byteCount, countStyle: .file)
+        guard let info = summary.info else { return sizeText }
+        /// Pixel dimensions text.
+        let dimensions = "\(info.pixelWidth) × \(info.pixelHeight)"
+        return [info.formatName, dimensions, sizeText].compactMap { $0 }.joined(separator: " · ")
     }
 
     /// Looks up the copied file on disk.
@@ -54,12 +93,56 @@ enum ClipMetadata {
 
     /// Clears cached image and file facts so they are re-read on demand.
     static func clear() {
-        imageInfoCache.removeAll()
+        imageSummaryCache.removeAll()
         fileInfoCache.removeAll()
     }
 
-    /// - Parameter data: Encoded image data (PNG, JPEG, TIFF, HEIC...).
-    private static func readImageInfo(from data: Data) -> ImageInfo? {
+    /// Resolves image metadata from persisted columns first, then in-memory cache, faulting `rawData` at most once
+    /// for legacy pre-migration records.
+    /// - Parameter item: An image clip.
+    /// - Returns: Resolved `CachedImageSummary`.
+    private static func resolvedImageSummary(for item: ClipboardItem) -> CachedImageSummary {
+        if let cached = imageSummaryCache[item.id] {
+            return cached
+        }
+
+        if let byteCount = item.rawByteCount,
+           let width = item.imagePixelWidth,
+           let height = item.imagePixelHeight {
+            /// Reconstructed metadata directly from lightweight SQLite columns (zero external blob I/O).
+            let info = ImageInfo(
+                pixelWidth: width,
+                pixelHeight: height,
+                formatName: item.imageFormatName,
+                byteCount: byteCount
+            )
+            let summary = CachedImageSummary(info: info, byteCount: byteCount)
+            imageSummaryCache[item.id] = summary
+            return summary
+        }
+
+        // Fallback for legacy image records created before image dimension columns existed.
+        /// External image bytes faulted once for legacy records.
+        let data = item.rawData
+        /// Total byte length of the legacy payload.
+        let byteCount = Int64(data.count)
+        /// Parsed ImageIO header properties.
+        let info = readImageInfo(from: data, byteCount: byteCount)
+        item.rawByteCount = byteCount
+        item.imagePixelWidth = info?.pixelWidth
+        item.imagePixelHeight = info?.pixelHeight
+        item.imageFormatName = info?.formatName
+        let summary = CachedImageSummary(info: info, byteCount: byteCount)
+        imageSummaryCache[item.id] = summary
+        return summary
+    }
+
+    /// Reads pixel size and format from an image header via ImageIO without decoding full pixel buffers.
+    /// - Parameters:
+    ///   - data: Encoded image data (PNG, JPEG, TIFF, HEIC...).
+    ///   - byteCount: Known byte length of `data`.
+    /// - Returns: Parsed `ImageInfo`, or `nil` when header properties are unavailable.
+    private static func readImageInfo(from data: Data, byteCount: Int64) -> ImageInfo? {
         guard let source = CGImageSourceCreateWithData(data as CFData, nil),
               let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
               let width = properties[kCGImagePropertyPixelWidth] as? Int,
@@ -76,7 +159,8 @@ enum ClipMetadata {
         return ImageInfo(
             pixelWidth: isRotated ? height : width,
             pixelHeight: isRotated ? width : height,
-            formatName: formatName
+            formatName: formatName,
+            byteCount: byteCount
         )
     }
 

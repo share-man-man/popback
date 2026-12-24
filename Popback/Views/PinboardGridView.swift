@@ -3,6 +3,19 @@ import SwiftUI
 import SwiftData
 import UniformTypeIdentifiers
 
+/// Pre-indexed pinboard row preventing `Array(entries.enumerated())` reallocation during arrow-key navigation.
+private struct IndexedPinboardRow: Identifiable {
+    /// Zero-based display slot in the active pinboard.
+    let index: Int
+    /// Persisted pinboard membership record.
+    let entry: PinboardEntry
+    /// Backing clipboard item attached to `entry`.
+    let item: ClipboardItem
+
+    /// Keyed by SwiftData's `persistentModelID` so undoing a removed entry always mounts cleanly.
+    var id: PersistentIdentifier { entry.persistentModelID }
+}
+
 struct PinboardGridView: View {
     @Environment(AppState.self) private var appState
     @Environment(\.modelContext) private var modelContext
@@ -18,21 +31,27 @@ struct PinboardGridView: View {
         allPinboards.first { $0.id == pinboardId }
     }
 
-    /// Live pinboard entries whose link and backing clip are still attached to SwiftData.
-    private var liveOrderedEntries: [PinboardEntry] {
-        orderedEntries.filter { entry in
+    /// Live pinboard rows whose link and backing clip are still attached to SwiftData.
+    private var liveRows: [IndexedPinboardRow] {
+        var result: [IndexedPinboardRow] = []
+        result.reserveCapacity(orderedEntries.count)
+        for entry in orderedEntries {
             guard !entry.isDeleted, entry.modelContext != nil,
-                  let item = entry.clipboardItem else { return false }
-            return !item.isDeleted && item.modelContext != nil
+                  let item = entry.clipboardItem,
+                  !item.isDeleted, item.modelContext != nil else {
+                continue
+            }
+            result.append(IndexedPinboardRow(index: result.count, entry: entry, item: item))
         }
+        return result
     }
 
     var body: some View {
-        /// Snapshot of live pinboard entries for this render pass so index access and `ForEach` stay aligned.
-        let visibleEntries = liveOrderedEntries
+        /// Snapshot of live pinboard rows for this render pass so index access and `ForEach` stay aligned.
+        let visibleRows = liveRows
 
         Group {
-            if visibleEntries.isEmpty {
+            if visibleRows.isEmpty {
                 PanelEmptyState(
                     title: "Empty Pinboard",
                     systemImage: "pin.slash",
@@ -41,47 +60,39 @@ struct PinboardGridView: View {
             } else {
                 ScrollViewReader { proxy in
                     PanelCardGrid { size in
-                        // Key by SwiftData's `persistentModelID` so undoing a removed entry (which reuses `entry.id`)
-                        // always mounts with a fresh view identity.
-                        ForEach(Array(visibleEntries.enumerated()), id: \.element.persistentModelID) { index, entry in
-                            if let item = entry.clipboardItem {
-                                cardView(
-                                    entry: entry,
-                                    item: item,
-                                    index: index,
-                                    cardWidth: size.width,
-                                    cardHeight: size.height
-                                )
-                                .onGeometryChange(for: CGRect.self) { proxy in
-                                    proxy.frame(in: .named(DesignTokens.QuickLook.anchorCoordinateSpaceName))
-                                } action: { frame in
-                                    appState.cardAnchors.update(frame: frame, for: item.id, in: .pinboard(pinboardId))
-                                }
-                                .onDisappear {
-                                    /// Skip removing the anchor when an undo already mounted a live replacement for the same clip UUID.
-                                    let hasLiveReplacement = liveOrderedEntries.contains { $0.clipboardItem?.id == item.id }
-                                    if !hasLiveReplacement {
-                                        appState.cardAnchors.remove(itemID: item.id, in: .pinboard(pinboardId))
-                                    }
-                                }
-                                .id(entry.persistentModelID)
+                        ForEach(visibleRows) { row in
+                            cardView(
+                                entry: row.entry,
+                                item: row.item,
+                                index: row.index,
+                                cardWidth: size.width,
+                                cardHeight: size.height
+                            )
+                            .onGeometryChange(for: CGRect.self) { proxy in
+                                proxy.frame(in: .named(DesignTokens.QuickLook.anchorCoordinateSpaceName))
+                            } action: { frame in
+                                appState.cardAnchors.update(frame: frame, for: row.item.id, in: .pinboard(pinboardId))
                             }
+                            .onDisappear {
+                                /// Skip removing the anchor when an undo already mounted a live replacement for the same clip UUID.
+                                let hasLiveReplacement = appState.currentFilteredItems.contains {
+                                    !$0.isDeleted && $0.modelContext != nil && $0.id == row.item.id
+                                }
+                                if !hasLiveReplacement {
+                                    appState.cardAnchors.remove(itemID: row.item.id, in: .pinboard(pinboardId))
+                                }
+                            }
+                            .id(row.id)
                         }
                     }
-                    .onChange(of: appState.searchState.selectedIndex) { _, newIndex in
-                        /// Live entries aligned with the updated selection index.
-                        let currentEntries = liveOrderedEntries
-                        if let idx = newIndex, idx < currentEntries.count {
-                            withAnimation(.easeOut(duration: 0.15)) {
-                                proxy.scrollTo(currentEntries[idx].persistentModelID, anchor: .center)
-                            }
-                        }
+                    .background {
+                        PinboardSelectionScrollObserver(rows: visibleRows, proxy: proxy)
                     }
                     .onAppear {
-                        syncNavigationItems(liveOrderedEntries.compactMap(\.clipboardItem))
+                        syncNavigationItems(visibleRows.map(\.item))
                     }
                     .onChange(of: orderedEntries.map(\.persistentModelID)) { _, _ in
-                        syncNavigationItems(liveOrderedEntries.compactMap(\.clipboardItem))
+                        syncNavigationItems(liveRows.map(\.item))
                     }
                 }
             }
@@ -104,25 +115,16 @@ struct PinboardGridView: View {
     private func cardView(entry: PinboardEntry, item: ClipboardItem, index: Int, cardWidth: CGFloat, cardHeight: CGFloat) -> some View {
         let isDragging = draggingEntry?.id == entry.id
 
-        ClipboardCardView(
+        PinboardSelectableCardCell(
             item: item,
-            isSelected: appState.searchState.selectedIndex == index,
-            searchText: "",
+            index: index,
             cardWidth: cardWidth,
             cardHeight: cardHeight,
             pinboards: allPinboards,
-            enableDrag: false,
-            showsManagementMenu: false,
-            onSelect: { _ in
-                appState.searchState.selectedIndex = index
-            },
-            onPaste: { selected in
-                appState.paste(selected)
-            },
+            currentPinboardID: pinboardId,
             onRemoveFromPinboard: {
                 removeEntry(entry)
             },
-            currentPinboardID: pinboardId,
             onMoveToPinboard: { destination in
                 takeOut(entry) { appState.moveToPinboard(entry, destination: destination) }
             }
@@ -226,5 +228,71 @@ private struct ReorderDropDelegate: DropDelegate {
 
     func validateDrop(info: DropInfo) -> Bool {
         draggingEntry != nil
+    }
+}
+
+/// Cell wrapper isolating `selectedIndex` observation inside pinboards so arrow keys never re-evaluate `PinboardGridView.body`.
+private struct PinboardSelectableCardCell: View {
+    /// Backing clipboard item displayed by the card.
+    let item: ClipboardItem
+    /// Zero-based slot index within the pinboard.
+    let index: Int
+    /// Card width in points.
+    let cardWidth: CGFloat
+    /// Card height in points.
+    let cardHeight: CGFloat
+    /// All pinboards available in the move/add submenus.
+    let pinboards: [Pinboard]
+    /// Owning pinboard identifier.
+    let currentPinboardID: UUID
+    /// Handler removing this entry from the pinboard.
+    let onRemoveFromPinboard: () -> Void
+    /// Handler moving this entry to another pinboard.
+    let onMoveToPinboard: (Pinboard) -> Void
+
+    @Environment(AppState.self) private var appState
+
+    var body: some View {
+        ClipboardCardView(
+            item: item,
+            isSelected: appState.searchState.selectedIndex == index,
+            searchText: "",
+            cardWidth: cardWidth,
+            cardHeight: cardHeight,
+            pinboards: pinboards,
+            enableDrag: false,
+            showsManagementMenu: false,
+            onSelect: { _ in
+                appState.searchState.selectedIndex = index
+            },
+            onPaste: { selected in
+                appState.paste(selected)
+            },
+            onRemoveFromPinboard: onRemoveFromPinboard,
+            currentPinboardID: currentPinboardID,
+            onMoveToPinboard: onMoveToPinboard
+        )
+    }
+}
+
+/// Zero-size observer scrolling the pinboard row when `selectedIndex` changes without rebuilding `PinboardGridView`.
+private struct PinboardSelectionScrollObserver: View {
+    /// Indexed live rows currently rendered in the pinboard.
+    let rows: [IndexedPinboardRow]
+    /// Horizontal scroll view proxy.
+    let proxy: ScrollViewProxy
+
+    @Environment(AppState.self) private var appState
+
+    var body: some View {
+        Color.clear
+            .frame(width: 0, height: 0)
+            .allowsHitTesting(false)
+            .onChange(of: appState.searchState.selectedIndex) { _, newIndex in
+                guard let idx = newIndex, idx < rows.count else { return }
+                withAnimation(.easeOut(duration: 0.15)) {
+                    proxy.scrollTo(rows[idx].id, anchor: .center)
+                }
+            }
     }
 }

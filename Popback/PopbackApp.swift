@@ -41,13 +41,14 @@ struct PopbackApp: App {
         #endif
 
         let storeURL = StoreManager.resolveStoreURL()
-        StoreManager.backupStore(at: storeURL)
-
         let config = ModelConfiguration(url: storeURL, cloudKitDatabase: .none)
 
-        // 1차: 정상 오픈
+        // Open and validate the live store first so a corrupted store never overwrites the last healthy backup.
         do {
-            return try ModelContainer(for: schema, configurations: [config])
+            /// Validated live container opened from `storeURL`.
+            let container = try ModelContainer(for: schema, configurations: [config])
+            StoreManager.backupStore(at: storeURL)
+            return container
         } catch {
             StoreManager.logger.error("Failed to open store: \(error.localizedDescription)")
         }

@@ -6,10 +6,18 @@ import KeyboardShortcuts
 /// Native menu commands for recent copies, panel shortcuts and app settings.
 @MainActor
 struct MenuBarContentView: View {
+    /// Bounded SwiftData descriptor fetching only the menu bar's recent items (`LIMIT 5`).
+    private static var recentFetchDescriptor: FetchDescriptor<ClipboardItem> {
+        var descriptor = FetchDescriptor<ClipboardItem>(
+            sortBy: [SortDescriptor(\.copiedAt, order: .reverse)]
+        )
+        descriptor.fetchLimit = ClipboardMonitor.recentMenuLimit
+        return descriptor
+    }
+
     @Environment(\.openSettings) private var openSettings
     @Environment(AppState.self) private var appState
-    @Query(sort: \ClipboardItem.copiedAt, order: .reverse)
-    private var recentItems: [ClipboardItem]
+    @Query(Self.recentFetchDescriptor) private var recentItems: [ClipboardItem]
 
     var body: some View {
         // Put the configuration above recent copies, where it is visible as soon as the menu opens.
@@ -60,7 +68,7 @@ struct MenuBarContentView: View {
             if recentItems.isEmpty {
                 Text("No clipboard history")
             } else {
-                ForEach(recentItems.prefix(ClipboardMonitor.recentMenuLimit)) { item in
+                ForEach(recentItems) { item in
                     MenuBarItemRow(item: item)
                 }
             }

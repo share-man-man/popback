@@ -20,6 +20,10 @@ final class ClipUndoStack {
         let copiedAt: Date
         let userTitle: String?
         let isPinned: Bool
+        let rawByteCount: Int64?
+        let imagePixelWidth: Int?
+        let imagePixelHeight: Int?
+        let imageFormatName: String?
     }
 
     private struct EntrySnapshot {
@@ -149,6 +153,10 @@ final class ClipUndoStack {
             item.copiedAt = clip.copiedAt
             item.userTitle = clip.userTitle
             item.isPinned = clip.isPinned
+            item.rawByteCount = clip.rawByteCount
+            item.imagePixelWidth = clip.imagePixelWidth
+            item.imagePixelHeight = clip.imagePixelHeight
+            item.imageFormatName = clip.imageFormatName
             context.insert(item)
             for entry in entries {
                 restore(entry, item: item, in: context)
@@ -246,7 +254,11 @@ final class ClipUndoStack {
             contentHash: item.contentHash,
             copiedAt: item.copiedAt,
             userTitle: item.userTitle,
-            isPinned: item.isPinned
+            isPinned: item.isPinned,
+            rawByteCount: item.rawByteCount,
+            imagePixelWidth: item.imagePixelWidth,
+            imagePixelHeight: item.imagePixelHeight,
+            imageFormatName: item.imageFormatName
         )
     }
 

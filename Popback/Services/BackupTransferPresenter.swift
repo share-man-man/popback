@@ -53,7 +53,6 @@ enum BackupTransferPresenter {
             /// Summary describing how many clips, pinboards, and exclusions were merged.
             let summary = try TransferService.importDocument(data, context: modelContext)
             clipboardMonitor.loadExcludedApps()
-            clipboardMonitor.refreshLatestItems()
             return summary.localizedMessage
         } catch {
             return String(localized: "Import failed: \(error.localizedDescription)")

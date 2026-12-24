@@ -15,6 +15,14 @@ final class ClipboardItem {
     var copiedAt: Date
     var userTitle: String?
     var isPinned: Bool
+    /// Cached payload size in bytes so card footers never fault `@Attribute(.externalStorage) rawData`.
+    var rawByteCount: Int64?
+    /// Cached image width in pixels (orientation-adjusted), avoiding external blob reads during scroll.
+    var imagePixelWidth: Int?
+    /// Cached image height in pixels (orientation-adjusted), avoiding external blob reads during scroll.
+    var imagePixelHeight: Int?
+    /// Cached short image format label such as `"PNG"` or `"JPEG"`.
+    var imageFormatName: String?
 
     var contentType: ContentType {
         get { ContentType(rawValue: contentTypeRaw) ?? .unknown }
@@ -40,5 +48,6 @@ final class ClipboardItem {
         self.contentHash = contentHash
         self.copiedAt = Date()
         self.isPinned = false
+        self.rawByteCount = Int64(rawData.count)
     }
 }

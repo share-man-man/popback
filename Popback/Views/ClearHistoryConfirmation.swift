@@ -8,7 +8,6 @@ struct ClearHistoryConfirmation: ViewModifier {
     /// The exact clips counted when the user requested the operation.
     @Binding var selectedIDs: Set<UUID>
     @Environment(\.modelContext) private var modelContext
-    @Environment(AppState.self) private var appState
 
     /// Presents the request until the user confirms or cancels it.
     /// - Parameter content: The view that initiated the clear.
@@ -21,7 +20,6 @@ struct ClearHistoryConfirmation: ViewModifier {
             Button("Clear History", role: .destructive) {
                 do {
                     try HistoryRetention.clear(ids, in: modelContext)
-                    appState.clipboardMonitor.refreshLatestItems()
                 } catch {
                     NSApp.presentError(error)
                 }

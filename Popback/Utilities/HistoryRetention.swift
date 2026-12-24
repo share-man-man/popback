@@ -102,6 +102,35 @@ enum HistoryRetention: Int, CaseIterable, Identifiable, Sendable {
         try Self.delete(itemsToRemove(in: context, limit: limit, now: now), in: context)
     }
 
+    /// Checks whether at least one unpinned, off-board clip exists using bounded SQLite `COUNT(*)` queries
+    /// instead of materializing the entire history table.
+    /// - Parameter context: The history and pinboard store to inspect.
+    /// - Returns: `true` when clearing history would remove at least one clip.
+    @MainActor
+    static func hasClearableItems(in context: ModelContext) -> Bool {
+        /// Descriptor counting clips without the explicit pin flag.
+        let unpinnedDescriptor = FetchDescriptor<ClipboardItem>(
+            predicate: #Predicate { !$0.isPinned }
+        )
+        guard let unpinnedCount = try? context.fetchCount(unpinnedDescriptor),
+              unpinnedCount > 0 else {
+            return false
+        }
+
+        /// Descriptor counting legacy or imported board entries whose clip lacks `isPinned == true`.
+        let legacyBoardDescriptor = FetchDescriptor<PinboardEntry>(
+            predicate: #Predicate { $0.clipboardItem?.isPinned == false }
+        )
+        /// Upper bound on unpinned clips that are actually protected by a pinboard.
+        let legacyProtectedUpperBound = (try? context.fetchCount(legacyBoardDescriptor)) ?? 0
+        if unpinnedCount > legacyProtectedUpperBound {
+            return true
+        }
+
+        // Rare fallback when every unpinned clip might belong to legacy pinboard entries.
+        return ((try? clearableItems(in: context).isEmpty) == false)
+    }
+
     /// Manual clearing keeps actual pinboard members, as the history panel always has.
     /// - Parameters:
     ///   - items: History from a query or a fresh fetch.

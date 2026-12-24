@@ -246,9 +246,8 @@ final class AppState {
             NSApp.appearance = nil
         }
 
-        if options.contains(.excludedApps) || touchesClips {
+        if options.contains(.excludedApps) {
             clipboardMonitor.loadExcludedApps()
-            clipboardMonitor.refreshLatestItems()
         }
     }
 
@@ -281,7 +280,6 @@ final class AppState {
             }
             ThumbnailImageCache.clear()
             ClipMetadata.clear()
-            clipboardMonitor.refreshLatestItems()
         } catch {
             NSApp.presentError(error)
         }
@@ -295,7 +293,6 @@ final class AppState {
             try DebugDemoSeeder.removeDemoData(from: context)
             ThumbnailImageCache.clear()
             ClipMetadata.clear()
-            clipboardMonitor.refreshLatestItems()
         } catch {
             NSApp.presentError(error)
         }

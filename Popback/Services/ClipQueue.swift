@@ -172,6 +172,10 @@ extension ClipboardItem {
         )
         copy.userTitle = userTitle
         copy.copiedAt = copiedAt
+        copy.rawByteCount = rawByteCount
+        copy.imagePixelWidth = imagePixelWidth
+        copy.imagePixelHeight = imagePixelHeight
+        copy.imageFormatName = imageFormatName
         return copy
     }
 }

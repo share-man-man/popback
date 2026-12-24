@@ -359,11 +359,7 @@ struct ClipboardCardView: View {
                 return String(localized: "File Not Found")
             }
         case .image:
-            let size = ByteCountFormatter.string(fromByteCount: Int64(item.rawData.count), countStyle: .file)
-            guard let info = ClipMetadata.imageInfo(for: item) else { return size }
-            // Format, pixel size, then bytes: "PNG · 1920 × 1080 · 828 KB".
-            let dimensions = "\(info.pixelWidth) × \(info.pixelHeight)"
-            return [info.formatName, dimensions, size].compactMap { $0 }.joined(separator: " · ")
+            return ClipMetadata.imageFooterSummary(for: item)
         case .color:
             return item.textContent ?? ""
         }

@@ -18,28 +18,92 @@ enum StoreManager {
         return directory.appending(component: "Popback.store")
     }
 
-    /// store + WAL + SHM + external storage 모두 백업
+    /// Creates or refreshes the backup of SQLite files and external storage blobs incrementally.
+    /// External blob files are immutable UUID payloads, so existing blobs of matching size are skipped
+    /// instead of deleting and re-copying the entire support directory on every launch.
+    /// - Parameter storeURL: Primary `Popback.store` file URL.
     static func backupStore(at storeURL: URL) {
+        /// File manager performing directory inspection and APFS copy-on-write clones.
         let fm = FileManager.default
+        /// Parent Application Support directory holding the store and support folder.
         let dir = storeURL.deletingLastPathComponent()
+        /// Base filename (`Popback.store`).
         let name = storeURL.lastPathComponent
 
+        guard fm.fileExists(atPath: storeURL.path) else { return }
+
         for suffix in ["", "-wal", "-shm"] {
+            /// Source SQLite or WAL/SHM journal file.
             let src = dir.appendingPathComponent(name + suffix)
+            /// Corresponding `.backup` file path.
             let dst = dir.appendingPathComponent(name + ".backup" + suffix)
-            guard fm.fileExists(atPath: src.path) else { continue }
+            // Always clear stale backup journals first so an outdated `.backup-wal` is never replayed.
             try? fm.removeItem(at: dst)
+            guard fm.fileExists(atPath: src.path) else { continue }
             try? fm.copyItem(at: src, to: dst)
         }
 
+        /// SwiftData external-storage directory containing large image/RTF blobs.
         let srcSupport = dir.appendingPathComponent(newSupportDirName)
+        /// Backup mirror of the external-storage directory.
         let dstSupport = dir.appendingPathComponent(newSupportDirName + ".backup")
-        if fm.fileExists(atPath: srcSupport.path) {
-            try? fm.removeItem(at: dstSupport)
-            try? fm.copyItem(at: srcSupport, to: dstSupport)
+        syncDirectoryIncrementally(from: srcSupport, to: dstSupport, fileManager: fm)
+
+        logger.info("Backup synchronized")
+    }
+
+    /// Incrementally mirrors `sourceDir` into `backupDir`, copying only new or resized files
+    /// and pruning removed files so large external image stores sync in milliseconds.
+    /// - Parameters:
+    ///   - sourceDir: Live directory to mirror.
+    ///   - backupDir: Destination backup directory.
+    ///   - fileManager: FileManager instance executing filesystem operations.
+    private static func syncDirectoryIncrementally(
+        from sourceDir: URL,
+        to backupDir: URL,
+        fileManager: FileManager
+    ) {
+        var isSourceDir: ObjCBool = false
+        guard fileManager.fileExists(atPath: sourceDir.path, isDirectory: &isSourceDir),
+              isSourceDir.boolValue else {
+            try? fileManager.removeItem(at: backupDir)
+            return
         }
 
-        logger.info("Backup created")
+        try? fileManager.createDirectory(at: backupDir, withIntermediateDirectories: true)
+
+        /// Current entry names in the live directory.
+        let sourceNames = Set((try? fileManager.contentsOfDirectory(atPath: sourceDir.path)) ?? [])
+        /// Existing entry names in the backup directory.
+        let backupNames = Set((try? fileManager.contentsOfDirectory(atPath: backupDir.path)) ?? [])
+
+        // Remove stale blobs that were pruned from the live store.
+        for obsoleteName in backupNames.subtracting(sourceNames) {
+            try? fileManager.removeItem(at: backupDir.appendingPathComponent(obsoleteName))
+        }
+
+        for entryName in sourceNames {
+            /// Source child URL.
+            let srcEntry = sourceDir.appendingPathComponent(entryName)
+            /// Destination child URL.
+            let dstEntry = backupDir.appendingPathComponent(entryName)
+            var isChildDir: ObjCBool = false
+            guard fileManager.fileExists(atPath: srcEntry.path, isDirectory: &isChildDir) else { continue }
+
+            if isChildDir.boolValue {
+                syncDirectoryIncrementally(from: srcEntry, to: dstEntry, fileManager: fileManager)
+                continue
+            }
+
+            if let srcSize = (try? fileManager.attributesOfItem(atPath: srcEntry.path))?[.size] as? NSNumber,
+               let dstSize = (try? fileManager.attributesOfItem(atPath: dstEntry.path))?[.size] as? NSNumber,
+               srcSize == dstSize {
+                continue
+            }
+
+            try? fileManager.removeItem(at: dstEntry)
+            try? fileManager.copyItem(at: srcEntry, to: dstEntry)
+        }
     }
 
     /// 손상 복구용: store 및 관련 파일을 지우지 않고 옆으로 옮긴다.

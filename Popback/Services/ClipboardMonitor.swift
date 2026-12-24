@@ -72,7 +72,6 @@ final class ClipboardMonitor {
     /// Called with every copy Popback records, including one that matched the
     /// newest clip in history. The Clip Queue collects from here.
     @ObservationIgnored var onCapture: ((ClipboardItem) -> Void)?
-    var latestItems: [ClipboardItem] = []
     var historyLimit: Int {
         get { defaults.object(forKey: Self.historyLimitDefaultsKey) as? Int ?? Self.defaultHistoryLimit }
         set { defaults.set(newValue, forKey: Self.historyLimitDefaultsKey) }
@@ -147,16 +146,6 @@ final class ClipboardMonitor {
 
     func toggle() {
         if isMonitoring { stop() } else if let ctx = modelContext { start(modelContext: ctx) }
-    }
-
-    func refreshLatestItems() {
-        guard let modelContext else { return }
-        let descriptor = FetchDescriptor<ClipboardItem>(
-            sortBy: [SortDescriptor(\.copiedAt, order: .reverse)]
-        )
-        var limited = descriptor
-        limited.fetchLimit = Self.recentMenuLimit
-        latestItems = (try? modelContext.fetch(limited)) ?? []
     }
 
     /// The newest clip in history, the first one the history list shows.
@@ -265,9 +254,10 @@ final class ClipboardMonitor {
             contentHash: hash
         )
 
-        // Generate thumbnail for images
+        // Generate thumbnail and persist header dimensions for images while `rawData` is already in memory.
         if content.contentType == .image {
             item.thumbnailData = generateThumbnail(from: content.rawData)
+            ClipMetadata.populateImageMetadata(on: item, from: content.rawData)
         }
 
         modelContext?.insert(item)
@@ -277,7 +267,6 @@ final class ClipboardMonitor {
             Task { await FileImageThumbnail.storeIfNeeded(for: item, from: url) }
         }
         cleanupOldItems()
-        refreshLatestItems()
         if playsCopySound {
             SoundFeedback.playCopy()
         }
@@ -314,6 +303,7 @@ final class ClipboardMonitor {
         let rawPayloadChanged = latest.rawData != content.rawData
         latest.copiedAt = Date()
         latest.rawData = content.rawData
+        latest.rawByteCount = Int64(content.rawData.count)
         latest.textContent = content.textContent
         latest.contentHash = hash
         if (latest.sourceAppName ?? "").isEmpty, let localizedName = sourceApp?.localizedName {
@@ -321,13 +311,13 @@ final class ClipboardMonitor {
         }
         if content.contentType == .image && rawPayloadChanged {
             latest.thumbnailData = generateThumbnail(from: content.rawData)
+            ClipMetadata.populateImageMetadata(on: latest, from: content.rawData)
         }
 
         try? modelContext?.save()
         if let url = content.thumbnailFileURL, latest.thumbnailData == nil {
             Task { await FileImageThumbnail.storeIfNeeded(for: latest, from: url) }
         }
-        refreshLatestItems()
         return latest
     }
 
@@ -356,7 +346,6 @@ final class ClipboardMonitor {
     /// right after either one changes in Settings.
     func applyHistoryRules() {
         cleanupOldItems()
-        refreshLatestItems()
     }
 
     /// Applies both limits while keeping pinned clips and all pinboard members.

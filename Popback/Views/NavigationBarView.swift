@@ -1,4 +1,5 @@
 // Modified for Popback on 2026-11-27. SPDX-License-Identifier: GPL-3.0-only
+import CoreData
 import SwiftUI
 import SwiftData
 import UniformTypeIdentifiers
@@ -15,8 +16,9 @@ struct NavigationBarView: View {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.modelContext) private var modelContext
     @Query(sort: \Pinboard.displayOrder) private var pinboards: [Pinboard]
-    @Query(sort: \ClipboardItem.copiedAt, order: .reverse) private var historyItems: [ClipboardItem]
-    @Query private var pinboardEntries: [PinboardEntry]
+
+    /// Cached availability of at least one unpinned history clip for the trash button, updated via lightweight `COUNT(*)`.
+    @State private var hasClearableHistory = false
 
     @State private var isAddingPinboard = false
     /// Prefilled title passed into the create-pinboard popover.
@@ -48,6 +50,20 @@ struct NavigationBarView: View {
             appState.orderedPinboardIDs = pinboards.map(\.id)
             let openSettings = openSettings
             appState.openSettingsAction = { openSettings() }
+            refreshClearableHistoryState()
+        }
+        .onChange(of: appState.panelPresentationID) { _, _ in
+            refreshClearableHistoryState()
+        }
+        .onChange(of: appState.selectedTab) { _, newTab in
+            if newTab == .history {
+                refreshClearableHistoryState()
+            }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .NSManagedObjectContextObjectsDidChange)) { notification in
+            guard appState.panelController.isVisible,
+                  Self.hasRelevantStoreMutation(notification) else { return }
+            refreshClearableHistoryState()
         }
         .onChange(of: pinboards.map(\.id)) { _, ids in
             appState.orderedPinboardIDs = ids
@@ -327,7 +343,7 @@ struct NavigationBarView: View {
 
             // Filters narrow the same list the search does, so they live in
             // the field rather than in the options menu at the far right.
-            FilterMenuButton(historyItems: historyItems)
+            FilterMenuButton()
         }
         .padding(.leading, 10)
         .padding(.trailing, 4)
@@ -396,18 +412,10 @@ struct NavigationBarView: View {
         OptionsMenuButton(colorScheme: colorScheme)
     }
 
-    private var clearableHistoryItems: [ClipboardItem] {
-        HistoryRetention.clearableItems(historyItems, entries: pinboardEntries)
-    }
-
-    private var clearableHistoryCount: Int {
-        clearableHistoryItems.count
-    }
-
     /// Whether the trash button clears anything: only on the History tab,
     /// and only when there is unpinned history.
     private var canClearHistory: Bool {
-        appState.selectedTab == .history && clearableHistoryCount > 0
+        appState.selectedTab == .history && hasClearableHistory
     }
 
     /// Tooltip for the trash button, saying why it is disabled when it is.
@@ -415,9 +423,28 @@ struct NavigationBarView: View {
         if appState.selectedTab != .history {
             return String(localized: "Switch to History to clear it")
         }
-        return clearableHistoryCount == 0
+        return !hasClearableHistory
             ? String(localized: "No unpinned history to clear")
             : String(localized: "Clear Clipboard History")
+    }
+
+    /// Updates `hasClearableHistory` with a lightweight SQLite count query instead of loading all clips.
+    private func refreshClearableHistoryState() {
+        hasClearableHistory = HistoryRetention.hasClearableItems(in: modelContext)
+    }
+
+    /// Filters CoreData change notifications down to real object insertions, updates, or deletions.
+    /// - Parameter notification: Notification emitted by the backing `NSManagedObjectContext`.
+    /// - Returns: `true` when persistent objects were mutated.
+    static func hasRelevantStoreMutation(_ notification: Notification) -> Bool {
+        guard let userInfo = notification.userInfo else { return false }
+        if userInfo[NSInvalidatedAllObjectsKey] != nil { return true }
+        for key in [NSInsertedObjectsKey, NSUpdatedObjectsKey, NSDeletedObjectsKey, NSRefreshedObjectsKey] {
+            if let objects = userInfo[key] as? Set<NSManagedObject>, !objects.isEmpty {
+                return true
+            }
+        }
+        return false
     }
 
     /// A tab dragged leftward lands before the tab under the pointer, one
@@ -482,9 +509,11 @@ struct NavigationBarView: View {
         try? modelContext.save()
     }
 
-    /// Freezes the panel's current selection for the shared confirmation.
+    /// Loads clearable clip IDs on demand only when the user actually triggers Clear History.
     private func requestClearHistory() {
-        pendingClearIDs = Set(clearableHistoryItems.map(\.id))
+        if let items = try? HistoryRetention.clearableItems(in: modelContext) {
+            pendingClearIDs = Set(items.map(\.id))
+        }
     }
 
     private func addDroppedClip(from providers: [NSItemProvider], to pinboardId: UUID) -> Bool {
@@ -525,8 +554,13 @@ struct NavigationBarView: View {
     }
 
     private func addClip(itemId: UUID, toPinboard pinboardId: UUID) -> DroppedClipResult {
+        /// Single-row lookup by UUID so NavigationBarView never holds the full history table in memory.
+        var itemDescriptor = FetchDescriptor<ClipboardItem>(
+            predicate: #Predicate { $0.id == itemId }
+        )
+        itemDescriptor.fetchLimit = 1
         guard
-            let item = historyItems.first(where: { $0.id == itemId }),
+            let item = try? modelContext.fetch(itemDescriptor).first,
             let pinboard = pinboards.first(where: { $0.id == pinboardId })
         else {
             return .missing
@@ -797,8 +831,7 @@ private struct OptionsMenuButton: View {
 private struct FilterMenuButton: View {
     @Environment(AppState.self) private var appState
     @Environment(\.colorScheme) private var colorScheme
-    /// Unfiltered records used to build the source menu only when it opens.
-    let historyItems: [ClipboardItem]
+    @Environment(\.modelContext) private var modelContext
 
     private var searchState: SearchState { appState.searchState }
 
@@ -852,7 +885,14 @@ private struct FilterMenuButton: View {
         // The All choice clears just the source, preserving the date and type selections.
         let sourceMenu = NSMenu()
         sourceMenu.addItem(sourceItem(nil, title: String(localized: "All")))
-        for option in SearchState.sourceOptions(from: historyItems) {
+        /// Projected fetch reading only source attribution columns on demand when the filter menu opens.
+        var sourceDescriptor = FetchDescriptor<ClipboardItem>(
+            sortBy: [SortDescriptor(\.copiedAt, order: .reverse)]
+        )
+        sourceDescriptor.propertiesToFetch = [\.sourceAppBundleId, \.sourceAppName, \.copiedAt]
+        /// History items queried lazily for source menu construction.
+        let sampledItems = (try? modelContext.fetch(sourceDescriptor)) ?? []
+        for option in SearchState.sourceOptions(from: sampledItems) {
             sourceMenu.addItem(sourceItem(option.source, title: option.title))
         }
         /// A distinct submenu keeps source names out of ordinary text matching.

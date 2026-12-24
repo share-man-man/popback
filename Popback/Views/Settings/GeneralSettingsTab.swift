@@ -181,7 +181,6 @@ struct GeneralSettingsTab: View {
         do {
             try proposed.prune(in: modelContext, limit: 0)
             retention = proposed
-            appState.clipboardMonitor.refreshLatestItems()
         } catch {
             NSApp.presentError(error)
         }

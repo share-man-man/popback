@@ -81,6 +81,7 @@ targets:
       - path: Popback/Services/ContentTypeClassifier.swift
       - path: Popback/Services/ClipboardMonitor.swift
       - path: Popback/Utilities/ClipFingerprint.swift
+      - path: Popback/Utilities/ClipMetadata.swift
       - path: Popback/Utilities/PanelLayoutSettings.swift
       - path: Popback/Models/FileClip.swift
       - path: Popback/Utilities/FileImageThumbnail.swift
