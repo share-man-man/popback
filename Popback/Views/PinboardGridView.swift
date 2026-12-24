@@ -58,42 +58,44 @@ struct PinboardGridView: View {
                     message: "Drag clips here or use the card menu"
                 )
             } else {
-                ScrollViewReader { proxy in
-                    PanelCardGrid { size in
-                        ForEach(visibleRows) { row in
-                            cardView(
-                                entry: row.entry,
-                                item: row.item,
-                                index: row.index,
-                                cardWidth: size.width,
-                                cardHeight: size.height
-                            )
-                            .onGeometryChange(for: CGRect.self) { proxy in
-                                proxy.frame(in: .named(DesignTokens.QuickLook.anchorCoordinateSpaceName))
-                            } action: { frame in
-                                appState.cardAnchors.update(frame: frame, for: row.item.id, in: .pinboard(pinboardId))
-                            }
-                            .onDisappear {
-                                /// Skip removing the anchor when an undo already mounted a live replacement for the same clip UUID.
-                                let hasLiveReplacement = appState.currentFilteredItems.contains {
-                                    !$0.isDeleted && $0.modelContext != nil && $0.id == row.item.id
-                                }
-                                if !hasLiveReplacement {
-                                    appState.cardAnchors.remove(itemID: row.item.id, in: .pinboard(pinboardId))
-                                }
-                            }
-                            .id(row.id)
+                PanelCardGrid(
+                    onScrollToLeading: {
+                        appState.searchState.selectLeadingForEdgeScrollButton()
+                    }
+                ) { size, proxy in
+                    ForEach(visibleRows) { row in
+                        cardView(
+                            entry: row.entry,
+                            item: row.item,
+                            index: row.index,
+                            cardWidth: size.width,
+                            cardHeight: size.height
+                        )
+                        .onGeometryChange(for: CGRect.self) { geo in
+                            geo.frame(in: .named(DesignTokens.QuickLook.anchorCoordinateSpaceName))
+                        } action: { frame in
+                            appState.cardAnchors.update(frame: frame, for: row.item.id, in: .pinboard(pinboardId))
                         }
+                        .onDisappear {
+                            /// Skip removing the anchor when an undo already mounted a live replacement for the same clip UUID.
+                            let hasLiveReplacement = appState.currentFilteredItems.contains {
+                                !$0.isDeleted && $0.modelContext != nil && $0.id == row.item.id
+                            }
+                            if !hasLiveReplacement {
+                                appState.cardAnchors.remove(itemID: row.item.id, in: .pinboard(pinboardId))
+                            }
+                        }
+                        .id(row.id)
                     }
                     .background {
                         PinboardSelectionScrollObserver(rows: visibleRows, proxy: proxy)
                     }
-                    .onAppear {
-                        syncNavigationItems(visibleRows.map(\.item))
-                    }
-                    .onChange(of: orderedEntries.map(\.persistentModelID)) { _, _ in
-                        syncNavigationItems(liveRows.map(\.item))
-                    }
+                }
+                .onAppear {
+                    syncNavigationItems(visibleRows.map(\.item))
+                }
+                .onChange(of: orderedEntries.map(\.persistentModelID)) { _, _ in
+                    syncNavigationItems(liveRows.map(\.item))
                 }
             }
         }
@@ -290,6 +292,9 @@ private struct PinboardSelectionScrollObserver: View {
             .allowsHitTesting(false)
             .onChange(of: appState.searchState.selectedIndex) { _, newIndex in
                 guard let idx = newIndex, idx < rows.count else { return }
+                if appState.searchState.consumeExternalLeadingScroll() {
+                    return
+                }
                 withAnimation(.easeOut(duration: 0.15)) {
                     proxy.scrollTo(rows[idx].id, anchor: .center)
                 }

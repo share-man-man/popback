@@ -84,4 +84,31 @@ final class HistoryScrollResetTrackerTests: XCTestCase {
         XCTAssertEqual(scrollView.contentView.bounds.origin.x, 0)
         XCTAssertEqual(scrollView.contentView.bounds.origin.y, 12)
     }
+
+    func testLeadingScrollVisibilityThresholdIgnoresRestingAndBounceJitter() {
+        // Resting at start or elastic bounce to the right (positive minX) hides the button.
+        XCTAssertFalse(DesignTokens.Grid.isScrolledPastLeading(contentMinX: 0))
+        XCTAssertFalse(DesignTokens.Grid.isScrolledPastLeading(contentMinX: 8))
+        // Sub-threshold drift up to exactly `-scrollToLeadingThreshold` stays hidden.
+        XCTAssertFalse(DesignTokens.Grid.isScrolledPastLeading(contentMinX: -DesignTokens.Grid.scrollToLeadingThreshold))
+        // Scrolling further right reveals the left-edge return semicircle.
+        XCTAssertTrue(DesignTokens.Grid.isScrolledPastLeading(contentMinX: -(DesignTokens.Grid.scrollToLeadingThreshold + 0.5)))
+        XCTAssertTrue(DesignTokens.Grid.isScrolledPastLeading(contentMinX: -320))
+    }
+
+    func testEdgeScrollButtonMovesSelectionToZeroAndSuppressesDuplicateObserverScroll() {
+        /// Search state with keyboard focus parked on a distant card.
+        let searchState = SearchState()
+        searchState.selectedIndex = 12
+
+        searchState.selectLeadingForEdgeScrollButton()
+        XCTAssertEqual(searchState.selectedIndex, 0)
+        XCTAssertTrue(searchState.consumeExternalLeadingScroll())
+        XCTAssertFalse(searchState.consumeExternalLeadingScroll())
+
+        // Clicking when `selectedIndex` was already 0 (trackpad/wheel scroll) leaves no stale flag armed.
+        searchState.selectLeadingForEdgeScrollButton()
+        XCTAssertEqual(searchState.selectedIndex, 0)
+        XCTAssertFalse(searchState.consumeExternalLeadingScroll())
+    }
 }

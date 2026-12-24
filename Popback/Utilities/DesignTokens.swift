@@ -120,6 +120,21 @@ enum DesignTokens {
         static let minCardHeight: CGFloat = 140
         /// Card width relative to its height.
         static let cardAspectRatio: CGFloat = 1.16
+        /// Horizontal scroll distance (in points) past the leading edge required before showing the edge return tab.
+        nonisolated static let scrollToLeadingThreshold: CGFloat = 12
+        /// Semicircle radius of the flush left-edge "Scroll to Start" tab (`width = radius`, `height = radius * 2`).
+        static let leadingScrollTabRadius: CGFloat = 19
+        /// Extra horizontal reveal added on hover so the flush semicircle subtly slides out toward the pointer.
+        static let leadingScrollTabHoverOutset: CGFloat = 3
+        /// Font size of the left chevron inside the flush edge tab.
+        static let leadingScrollTabIconSize: CGFloat = 12
+
+        /// Determines whether the scroll document has moved far enough past the leading edge to reveal the return button.
+        /// - Parameter contentMinX: `minX` of the scroll content frame measured in the scroll view's coordinate space.
+        /// - Returns: `true` when scrolled past `scrollToLeadingThreshold` (ignoring elastic bounce jitter near `0`).
+        nonisolated static func isScrolledPastLeading(contentMinX: CGFloat) -> Bool {
+            contentMinX < -scrollToLeadingThreshold
+        }
     }
 
     // MARK: - Card Header

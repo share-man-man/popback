@@ -20,6 +20,8 @@ final class SearchState {
     var selectedIndex: Int? = nil
     /// Suppresses smooth scroll animation when snapping selection back to index `0` before the panel appears.
     var pendingInstantScrollReset: Bool = false
+    /// Skips the selection observer's duplicate `scrollTo` when the edge button is already animating to the start anchor.
+    var pendingExternalLeadingScroll: Bool = false
 
     private var debounceTask: Task<Void, Never>?
 
@@ -117,6 +119,7 @@ final class SearchState {
         debouncedSearchText = ""
         clearFilters()
         pendingInstantScrollReset = false
+        pendingExternalLeadingScroll = false
         debounceTask?.cancel()
     }
 
@@ -132,6 +135,21 @@ final class SearchState {
             pendingInstantScrollReset = true
             selectedIndex = 0
         }
+    }
+
+    /// Moves keyboard selection to index `0` for the "Scroll to Start" button while letting `PanelCardGrid` drive the scroll animation.
+    func selectLeadingForEdgeScrollButton() {
+        guard selectedIndex != 0 else { return }
+        pendingExternalLeadingScroll = true
+        selectedIndex = 0
+    }
+
+    /// Consumes and clears the one-shot flag set by `selectLeadingForEdgeScrollButton()`.
+    /// - Returns: `true` if `PanelCardGrid` is already animating the scroll back to the leading anchor.
+    func consumeExternalLeadingScroll() -> Bool {
+        guard pendingExternalLeadingScroll else { return false }
+        pendingExternalLeadingScroll = false
+        return true
     }
 
     /// Consumes and clears the one-shot instant scroll flag so subsequent arrow-key moves animate normally.

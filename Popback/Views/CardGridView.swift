@@ -51,22 +51,25 @@ struct CardGridView: View {
                         : "Your clipboard history will appear here"
                 )
             } else {
-                ScrollViewReader { proxy in
-                    PanelCardGrid(scrollResetGeneration: appState.historyScrollResetGeneration) { size in
-                        ForEach(visibleRows) { row in
-                            HistoryCardCell(
-                                row: row,
-                                cardSize: size,
-                                pinboards: pinboards,
-                                onCardAppear: { appearedIndex in
-                                    loadNextPageIfNeeded(approachingIndex: appearedIndex)
-                                },
-                                onDelete: {
-                                    restoreSelectionAfterDeletingItem(at: row.index)
-                                }
-                            )
-                            .id(row.id)
-                        }
+                PanelCardGrid(
+                    scrollResetGeneration: appState.historyScrollResetGeneration,
+                    onScrollToLeading: {
+                        appState.searchState.selectLeadingForEdgeScrollButton()
+                    }
+                ) { size, proxy in
+                    ForEach(visibleRows) { row in
+                        HistoryCardCell(
+                            row: row,
+                            cardSize: size,
+                            pinboards: pinboards,
+                            onCardAppear: { appearedIndex in
+                                loadNextPageIfNeeded(approachingIndex: appearedIndex)
+                            },
+                            onDelete: {
+                                restoreSelectionAfterDeletingItem(at: row.index)
+                            }
+                        )
+                        .id(row.id)
                     }
                     .background {
                         HistorySelectionScrollObserver(
@@ -273,6 +276,9 @@ private struct HistorySelectionScrollObserver: View {
             }
             .onChange(of: appState.searchState.selectedIndex) { _, newIndex in
                 guard let idx = newIndex, idx < rows.count else { return }
+                if appState.searchState.consumeExternalLeadingScroll() {
+                    return
+                }
                 if appState.searchState.consumeInstantScrollReset() {
                     /// Disabled-animation transaction for instant pre-presentation selection resets.
                     var transaction = Transaction(animation: nil)
