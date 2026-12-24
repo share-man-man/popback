@@ -1,7 +1,30 @@
-// Modified for Popback on 2026-11-27. SPDX-License-Identifier: GPL-3.0-only
+// Polls the macOS pasteboard, waits briefly for multi-step writers to settle, and coalesces adjacent duplicates.
 import AppKit
 import SwiftData
-import CryptoKit
+
+/// Snapshot of the application that owned focus when a pasteboard change began.
+struct ClipboardSourceApp: Sendable, Equatable {
+    /// Localized display name of the copying application, when available.
+    let localizedName: String?
+    /// Bundle identifier of the copying application, when available.
+    let bundleIdentifier: String?
+
+    /// Captures attribution metadata from a live running application.
+    /// - Parameter application: Frontmost application reported by `NSWorkspace`.
+    init(_ application: NSRunningApplication) {
+        self.localizedName = application.localizedName
+        self.bundleIdentifier = application.bundleIdentifier
+    }
+
+    /// Creates explicit source metadata for deterministic tests or unbundled processes.
+    /// - Parameters:
+    ///   - localizedName: Display name of the source application.
+    ///   - bundleIdentifier: Bundle identifier of the source application.
+    init(localizedName: String?, bundleIdentifier: String?) {
+        self.localizedName = localizedName
+        self.bundleIdentifier = bundleIdentifier
+    }
+}
 
 @MainActor
 @Observable
@@ -11,14 +34,31 @@ final class ClipboardMonitor {
     /// can expire clips without anything new arriving.
     private var cleanupTimer: Timer?
     private var lastChangeCount: Int = 0
+    /// Generation currently waiting for multi-step pasteboard writes to finish.
+    private var pendingChangeCount: Int?
+    /// Delayed task reading the pasteboard once `pendingChangeCount` stabilizes.
+    @ObservationIgnored private var settleTask: Task<Void, Never>?
     private let classifier = ContentTypeClassifier()
     private var modelContext: ModelContext?
     private var excludedBundleIds: Set<String> = []
+
+    /// Monitored pasteboard; `.general` in production and an isolated named board in unit tests.
+    @ObservationIgnored private let pasteboard: NSPasteboard
+    /// Preferences store supplying history limits and privacy toggles.
+    @ObservationIgnored private let defaults: UserDefaults
+    /// Brief settle window after `changeCount` increments so multi-step writers publish all representations.
+    @ObservationIgnored private let settleDelay: Duration
+    /// Suppresses audio feedback in automated tests while preserving copy sounds in the app.
+    @ObservationIgnored private let playsCopySound: Bool
+    /// Supplies the frontmost application at the moment a pasteboard change is detected.
+    @ObservationIgnored private let sourceAppProvider: @MainActor () -> ClipboardSourceApp?
 
     /// How often to check the clipboard. macOS sends no notice when another app
     /// copies, so polling is the only way; a check reads one integer, so a short
     /// interval costs next to nothing and keeps copies from feeling late.
     nonisolated static let pollInterval: TimeInterval = 0.1
+    /// Default settle delay letting apps finish `clearContents()` + representation writes before reading.
+    nonisolated static let defaultSettleDelay: Duration = .milliseconds(40)
     /// How often expired clips are swept while the app is idle.
     nonisolated static let cleanupInterval: TimeInterval = 60 * 60
     /// Maximum number of recent clips shown in the menu bar menu.
@@ -29,21 +69,45 @@ final class ClipboardMonitor {
     nonisolated static let defaultHistoryLimit = 500
 
     var isMonitoring: Bool = false
-    /// Called with every copy Popback records, including one that matched a
-    /// clip copied moments earlier. The Clip Queue collects from here.
+    /// Called with every copy Popback records, including one that matched the
+    /// newest clip in history. The Clip Queue collects from here.
     @ObservationIgnored var onCapture: ((ClipboardItem) -> Void)?
     var latestItems: [ClipboardItem] = []
     var historyLimit: Int {
-        get { UserDefaults.standard.object(forKey: Self.historyLimitDefaultsKey) as? Int ?? Self.defaultHistoryLimit }
-        set { UserDefaults.standard.set(newValue, forKey: Self.historyLimitDefaultsKey) }
+        get { defaults.object(forKey: Self.historyLimitDefaultsKey) as? Int ?? Self.defaultHistoryLimit }
+        set { defaults.set(newValue, forKey: Self.historyLimitDefaultsKey) }
     }
 
+    /// Creates a clipboard monitor bound to the given pasteboard and environment dependencies.
+    /// - Parameters:
+    ///   - pasteboard: Pasteboard to observe; defaults to `NSPasteboard.general`.
+    ///   - defaults: Preferences store for privacy and retention rules.
+    ///   - settleDelay: Stabilization delay after `changeCount` changes before reading representations.
+    ///   - playsCopySound: Whether new captures play user audio feedback.
+    ///   - sourceAppProvider: Closure returning the active source app when a copy occurs.
+    init(
+        pasteboard: NSPasteboard = .general,
+        defaults: UserDefaults = .standard,
+        settleDelay: Duration = ClipboardMonitor.defaultSettleDelay,
+        playsCopySound: Bool = true,
+        sourceAppProvider: @escaping @MainActor () -> ClipboardSourceApp? = {
+            NSWorkspace.shared.frontmostApplication.map(ClipboardSourceApp.init)
+        }
+    ) {
+        self.pasteboard = pasteboard
+        self.defaults = defaults
+        self.settleDelay = settleDelay
+        self.playsCopySound = playsCopySound
+        self.sourceAppProvider = sourceAppProvider
+    }
+
+    /// Starts periodic clipboard polling and retention sweeps against `modelContext`.
+    /// - Parameter modelContext: SwiftData context storing captured `ClipboardItem` records.
     func start(modelContext: ModelContext) {
-        self.modelContext = modelContext
-        lastChangeCount = NSPasteboard.general.changeCount
-        loadExcludedApps()
+        bind(modelContext: modelContext)
         isMonitoring = true
 
+        timer?.invalidate()
         timer = Timer.scheduledTimer(withTimeInterval: Self.pollInterval, repeats: true) { [weak self] _ in
             Task { @MainActor in
                 self?.poll()
@@ -63,7 +127,17 @@ final class ClipboardMonitor {
         cleanupTimer?.tolerance = Self.cleanupInterval / 10
     }
 
+    /// Attaches `modelContext` and baseline `changeCount` without scheduling background timers (used by `start` and unit tests).
+    /// - Parameter modelContext: SwiftData context storing captured `ClipboardItem` records.
+    func bind(modelContext: ModelContext) {
+        cancelPendingCapture()
+        self.modelContext = modelContext
+        lastChangeCount = pasteboard.changeCount
+        loadExcludedApps()
+    }
+
     func stop() {
+        cancelPendingCapture()
         timer?.invalidate()
         timer = nil
         cleanupTimer?.invalidate()
@@ -96,40 +170,92 @@ final class ClipboardMonitor {
         return try? modelContext.fetch(descriptor).first
     }
 
-    private func poll() {
-        let pasteboard = NSPasteboard.general
+    /// Checks `pasteboard.changeCount` and schedules or runs a settled capture when new content arrives.
+    func poll() {
+        /// Latest generation counter reported by the pasteboard server.
         let currentCount = pasteboard.changeCount
 
         guard currentCount != lastChangeCount else { return }
-        lastChangeCount = currentCount
 
-        // Our own write (a paste, or the Clip Queue lining up its next item).
-        // Checked by content: a user copy that lands between two polls is
-        // still recorded.
+        // Our own write (a paste, or the Clip Queue lining up its next item) is tagged synchronously
+        // on `@MainActor`, so advance past it immediately without waiting for the settle window.
+        if OwnPasteboardWrite.isOwn(pasteboard) {
+            cancelPendingCapture()
+            lastChangeCount = currentCount
+            return
+        }
+
+        // Already waiting for this exact pasteboard generation to finish writing representations.
+        guard pendingChangeCount != currentCount else { return }
+
+        pendingChangeCount = currentCount
+        /// Snapshot of the frontmost app at detection time so a quick ⌘Tab during settle preserves attribution.
+        let capturedSource = sourceAppProvider()
+        settleTask?.cancel()
+
+        if settleDelay <= .zero {
+            completeCapture(expectedChangeCount: currentCount, sourceApp: capturedSource)
+            return
+        }
+
+        settleTask = Task { @MainActor [weak self] in
+            guard let self else { return }
+            try? await Task.sleep(for: self.settleDelay)
+            guard !Task.isCancelled else { return }
+            self.completeCapture(expectedChangeCount: currentCount, sourceApp: capturedSource)
+        }
+    }
+
+    /// Reads and persists the pasteboard once its `changeCount` has remained stable across `settleDelay`.
+    /// - Parameters:
+    ///   - expectedChangeCount: Pasteboard generation observed when the settle window started.
+    ///   - sourceApp: Application that owned focus when the change was detected.
+    private func completeCapture(expectedChangeCount: Int, sourceApp: ClipboardSourceApp?) {
+        // Another write landed during the settle window; restart stabilization for the newer generation.
+        guard pasteboard.changeCount == expectedChangeCount else {
+            poll()
+            return
+        }
+
+        pendingChangeCount = nil
+        settleTask = nil
+        lastChangeCount = expectedChangeCount
+
         if OwnPasteboardWrite.isOwn(pasteboard) {
             return
         }
 
-        // Check excluded apps
-        /// Use the same source for privacy checks, duplicate detection and history filtering.
-        let sourceApp = NSWorkspace.shared.frontmostApplication
         if let bundleId = sourceApp?.bundleIdentifier,
            excludedBundleIds.contains(bundleId) {
             return
         }
 
-        guard let content = classifier.classify(pasteboard, sourceBundleID: sourceApp?.bundleIdentifier) else { return }
-
-        let hash = SHA256.hash(data: content.rawData)
-            .compactMap { String(format: "%02x", $0) }
-            .joined()
-
-        // Duplicate check within last 10 seconds
-        if let recent = recentDuplicate(hash: hash, source: sourceApp) {
-            onCapture?(recent)
+        guard let content = classifier.classify(
+            pasteboard,
+            defaults: defaults,
+            sourceBundleID: sourceApp?.bundleIdentifier
+        ) else {
             return
         }
 
+        /// Semantic digest immune to transient RTF/HTML wrapper churn.
+        let hash = ClipFingerprint.compute(
+            contentType: content.contentType,
+            rawData: content.rawData,
+            textContent: content.textContent
+        )
+
+        // Adjacent deduplication: coalesce only when the newest history record matches this copy.
+        if let adjacent = mergeIntoAdjacentDuplicateIfMatched(
+            content: content,
+            hash: hash,
+            sourceApp: sourceApp
+        ) {
+            onCapture?(adjacent)
+            return
+        }
+
+        /// Fresh history item when the newest record differs in content, type, or source app.
         let item = ClipboardItem(
             contentType: content.contentType,
             rawData: content.rawData,
@@ -152,8 +278,78 @@ final class ClipboardMonitor {
         }
         cleanupOldItems()
         refreshLatestItems()
-        SoundFeedback.playCopy()
+        if playsCopySound {
+            SoundFeedback.playCopy()
+        }
         onCapture?(item)
+    }
+
+    /// Cancels any in-flight settle timer without advancing `lastChangeCount`.
+    private func cancelPendingCapture() {
+        settleTask?.cancel()
+        settleTask = nil
+        pendingChangeCount = nil
+    }
+
+    /// Updates the newest history item in place when a consecutive copy carries the same semantic content
+    /// from the same source application, preventing adjacent duplicate cards regardless of elapsed time.
+    /// - Parameters:
+    ///   - content: Classified pasteboard payload from the current copy.
+    ///   - hash: Normalized fingerprint of `content`.
+    ///   - sourceApp: Application that produced the current copy.
+    /// - Returns: The updated newest `ClipboardItem` when coalesced, or `nil` when a new item should be inserted.
+    private func mergeIntoAdjacentDuplicateIfMatched(
+        content: ContentTypeClassifier.ClassifiedContent,
+        hash: String,
+        sourceApp: ClipboardSourceApp?
+    ) -> ClipboardItem? {
+        guard let latest = newestItem(),
+              latest.contentType == content.contentType,
+              Self.hasSameSource(latest, as: sourceApp),
+              latest.contentHash == hash else {
+            return nil
+        }
+
+        /// Whether the raw representation bytes changed (e.g. RTF wrapper refresh) and need updating.
+        let rawPayloadChanged = latest.rawData != content.rawData
+        latest.copiedAt = Date()
+        latest.rawData = content.rawData
+        latest.textContent = content.textContent
+        latest.contentHash = hash
+        if (latest.sourceAppName ?? "").isEmpty, let localizedName = sourceApp?.localizedName {
+            latest.sourceAppName = localizedName
+        }
+        if content.contentType == .image && rawPayloadChanged {
+            latest.thumbnailData = generateThumbnail(from: content.rawData)
+        }
+
+        try? modelContext?.save()
+        if let url = content.thumbnailFileURL, latest.thumbnailData == nil {
+            Task { await FileImageThumbnail.storeIfNeeded(for: latest, from: url) }
+        }
+        refreshLatestItems()
+        return latest
+    }
+
+    /// Compares source attribution so an identical copy from a different application still appears
+    /// under that application's source filter.
+    /// - Parameters:
+    ///   - item: Existing history item being compared.
+    ///   - source: Attribution metadata of the incoming copy.
+    /// - Returns: `true` when both copies originated from the same app identity.
+    private static func hasSameSource(_ item: ClipboardItem, as source: ClipboardSourceApp?) -> Bool {
+        /// Non-empty bundle ID stored on the existing item, if any.
+        let itemBundle = (item.sourceAppBundleId?.isEmpty == false) ? item.sourceAppBundleId : nil
+        /// Non-empty bundle ID captured for the new copy, if any.
+        let sourceBundle = (source?.bundleIdentifier?.isEmpty == false) ? source?.bundleIdentifier : nil
+
+        if let itemBundle, let sourceBundle {
+            return itemBundle == sourceBundle
+        }
+        if itemBundle == nil && sourceBundle == nil {
+            return item.sourceAppName == source?.localizedName
+        }
+        return false
     }
 
     /// Applies the History Limit and Keep History For settings now, for example
@@ -167,26 +363,6 @@ final class ClipboardMonitor {
     private func cleanupOldItems() {
         guard let modelContext else { return }
         try? HistoryRetention.current.prune(in: modelContext, limit: historyLimit)
-    }
-
-    /// Avoid suppressing an identical copy from another app in its source filter.
-    /// - Parameters:
-    ///   - hash: Content fingerprint of the current copy.
-    ///   - source: The application that supplied the copy.
-    private func recentDuplicate(hash: String, source: NSRunningApplication?) -> ClipboardItem? {
-        guard let modelContext else { return nil }
-        /// Prefer bundle identity, falling back to the captured name for unbundled apps.
-        let bundle = source?.bundleIdentifier
-        /// The display name matters only when no bundle identifier is available.
-        let name = source?.localizedName
-        let tenSecondsAgo = Date().addingTimeInterval(-10)
-        let predicate = #Predicate<ClipboardItem> { item in
-            item.contentHash == hash && item.copiedAt > tenSecondsAgo &&
-                item.sourceAppBundleId == bundle && (bundle != nil || item.sourceAppName == name)
-        }
-        var descriptor = FetchDescriptor<ClipboardItem>(predicate: predicate)
-        descriptor.fetchLimit = 1
-        return try? modelContext.fetch(descriptor).first
     }
 
     private func generateThumbnail(from data: Data) -> Data? {

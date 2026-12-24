@@ -1,4 +1,3 @@
-import CryptoKit
 import Foundation
 import SwiftData
 
@@ -122,7 +121,11 @@ final class ClipUndoStack {
         let data = Data(text.utf8)
         item.textContent = text
         item.rawData = data
-        item.contentHash = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+        item.contentHash = ClipFingerprint.compute(
+            contentType: item.contentType,
+            rawData: data,
+            textContent: text
+        )
         try? context.save()
     }
 

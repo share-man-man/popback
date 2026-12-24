@@ -79,6 +79,9 @@ targets:
       - path: Popback/Utilities/LocalStateReset.swift
       - path: Popback/Utilities/ClipQueueList.swift
       - path: Popback/Services/ContentTypeClassifier.swift
+      - path: Popback/Services/ClipboardMonitor.swift
+      - path: Popback/Utilities/ClipFingerprint.swift
+      - path: Popback/Utilities/PanelLayoutSettings.swift
       - path: Popback/Models/FileClip.swift
       - path: Popback/Utilities/FileImageThumbnail.swift
       - path: Popback/Services/PasteService.swift

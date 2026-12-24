@@ -2,7 +2,6 @@
 #if DEBUG
 import AppKit
 import CoreGraphics
-import CryptoKit
 import Foundation
 import ImageIO
 import SwiftData
@@ -271,8 +270,12 @@ enum DebugDemoSeeder {
                     skippedItems += 1
                     continue
                 }
-                /// SHA-256 content hash matching `ClipboardMonitor`'s digest format.
-                let hash = sha256Hex(of: blueprint.rawData)
+                /// Semantic SHA-256 content hash matching `ClipboardMonitor`'s normalized digest format.
+                let hash = ClipFingerprint.compute(
+                    contentType: blueprint.contentType,
+                    rawData: blueprint.rawData,
+                    textContent: blueprint.textContent
+                )
                 /// Newly constructed demo clipboard record.
                 let item = ClipboardItem(
                     contentType: blueprint.contentType,
@@ -659,15 +662,6 @@ enum DebugDemoSeeder {
     }
 
     // MARK: - Payload Generators
-
-    /// Computes a lowercase SHA-256 hex digest matching `ClipboardMonitor`.
-    /// - Parameter data: Raw clip bytes to hash.
-    /// - Returns: 64-character hex string.
-    private static func sha256Hex(of data: Data) -> String {
-        SHA256.hash(data: data)
-            .compactMap { String(format: "%02x", $0) }
-            .joined()
-    }
 
     /// Generates a real RTF document and its plain-text companion via `NSAttributedString`.
     /// - Returns: Encoded RTF bytes and plain text string.
