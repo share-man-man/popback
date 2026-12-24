@@ -53,6 +53,8 @@ struct CardGridView: View {
                 )
             } else {
                 PanelCardGrid(
+                    scrollResetGeneration: appState.historyScrollResetGeneration,
+                    leadingItemID: visibleRows.first.map { AnyHashable($0.id) },
                     onScrollToLeading: {
                         appState.searchState.selectLeadingForEdgeScrollButton()
                     }
@@ -77,7 +79,6 @@ struct CardGridView: View {
                     HistorySelectionScrollObserver(
                         rows: visibleRows,
                         proxy: proxy,
-                        resetGeneration: appState.historyScrollResetGeneration,
                         onApproachEnd: { selectedIdx in
                             loadNextPageIfNeeded(approachingIndex: selectedIdx)
                         }
@@ -261,8 +262,6 @@ private struct HistorySelectionScrollObserver: View {
     let rows: [IndexedHistoryRow]
     /// Scroll proxy controlling the enclosing horizontal `PanelCardGrid`.
     let proxy: ScrollViewProxy
-    /// Monotonic leading-reset token triggered when new copies arrive while the panel was closed.
-    let resetGeneration: Int
     /// Pagination prefetch callback triggered when keyboard navigation approaches the end of the page.
     let onApproachEnd: (Int) -> Void
 
@@ -272,26 +271,13 @@ private struct HistorySelectionScrollObserver: View {
         Color.clear
             .frame(width: 0, height: 0)
             .allowsHitTesting(false)
-            .onChange(of: resetGeneration) { _, _ in
-                /// Disabled-animation transaction snapping `ScrollViewReader` to the `x = 0` leading anchor immediately.
-                var transaction = Transaction(animation: nil)
-                transaction.disablesAnimations = true
-                withTransaction(transaction) {
-                    proxy.scrollTo(panelCardGridLeadingAnchorID, anchor: .leading)
-                }
-            }
             .onChange(of: appState.searchState.selectedIndex) { _, newIndex in
                 guard let idx = newIndex, idx < rows.count else { return }
                 if appState.searchState.consumeExternalLeadingScroll() {
                     return
                 }
                 if appState.searchState.consumeInstantScrollReset() {
-                    /// Disabled-animation transaction snapping to the `x = 0` leading anchor on presentation reset.
-                    var transaction = Transaction(animation: nil)
-                    transaction.disablesAnimations = true
-                    withTransaction(transaction) {
-                        proxy.scrollTo(panelCardGridLeadingAnchorID, anchor: .leading)
-                    }
+                    // `ScrollView(.horizontal).id(scrollResetGeneration)` already mounted at `x = 0`.
                     return
                 }
                 onApproachEnd(idx)

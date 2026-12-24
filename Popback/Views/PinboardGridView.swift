@@ -59,6 +59,7 @@ struct PinboardGridView: View {
                 )
             } else {
                 PanelCardGrid(
+                    leadingItemID: visibleRows.first.map { AnyHashable($0.id) },
                     onScrollToLeading: {
                         appState.searchState.selectLeadingForEdgeScrollButton()
                     }

@@ -1,15 +1,16 @@
-// Shared horizontal card shelf with pure-SwiftUI scroll-departure detection and a flush left-edge return button.
+// Shared horizontal card shelf with pure-SwiftUI scroll-departure detection and leading-edge reset.
 import SwiftUI
 
 /// Coordinate space of `PanelCardGrid`'s `ScrollView`, kept at file scope so the `@Sendable`
 /// `onGeometryChange` transform closure never captures generic or `@MainActor` view types.
 private let panelCardGridScrollSpace = "popbackPanelCardGridScrollSpace"
 
-/// Invisible leading anchor pinned at `x = 0` (outside horizontal card padding) for leading-edge resets and scroll-to-start.
-let panelCardGridLeadingAnchorID = "popbackPanelCardGridLeadingAnchor"
-
 /// The horizontal card row shared by clipboard history and pinboards.
 struct PanelCardGrid<Content: View, Observer: View>: View {
+    /// Monotonic token recreating the `ScrollView` cleanly at `x = 0` when new copies arrived while closed.
+    var scrollResetGeneration: Int = 0
+    /// Identifier of the first card in `LazyHGrid`, targeted by the smooth "Scroll to Start" edge button.
+    var leadingItemID: AnyHashable? = nil
     /// Optional callback invoked when the user clicks the flush left-edge "Scroll to Start" button.
     var onScrollToLeading: (() -> Void)? = nil
     /// Builds the cards directly inside `LazyHGrid` (must remain an unwrapped `ForEach` so lazy virtualization stays intact).
@@ -46,12 +47,6 @@ struct PanelCardGrid<Content: View, Observer: View>: View {
                         // Center short rows horizontally and pin cards to the top. The flexible
                         // space below them absorbs the native scroller when it is always visible.
                         .frame(minWidth: panel.size.width, minHeight: 0, maxHeight: .infinity, alignment: .top)
-                        .overlay(alignment: .topLeading) {
-                            Color.clear
-                                .frame(width: 1, height: 1)
-                                .id(panelCardGridLeadingAnchorID)
-                                .allowsHitTesting(false)
-                        }
                         .onGeometryChange(for: Bool.self) { geometry in
                             DesignTokens.Grid.isScrolledPastLeading(
                                 contentMinX: geometry.frame(in: .named(panelCardGridScrollSpace)).minX
@@ -60,17 +55,24 @@ struct PanelCardGrid<Content: View, Observer: View>: View {
                             isScrolledPastLeading = isAwayFromLeading
                         }
                     }
+                    // Advancing `scrollResetGeneration` mounts a fresh `ScrollView` natively at `x = 0` with zero animation
+                    // or momentum carry-over, while leaving the existing instance untouched when no new copies arrived.
+                    .id(scrollResetGeneration)
                     .coordinateSpace(.named(panelCardGridScrollSpace))
                     // Allow card shadows to extend above the row on hover and selection.
                     .scrollClipDisabled()
+                    .onChange(of: scrollResetGeneration) { _, _ in
+                        isScrolledPastLeading = false
+                    }
 
                     scrollObserver(proxy)
 
-                    if isScrolledPastLeading {
+                    if isScrolledPastLeading, let leadingItemID {
                         LeadingEdgeScrollTab {
                             onScrollToLeading?()
+                            // Centering the first card clamps naturally against `x = 0`, preserving `horizontalPadding`.
                             withAnimation(.easeOut(duration: 0.22)) {
-                                proxy.scrollTo(panelCardGridLeadingAnchorID, anchor: .leading)
+                                proxy.scrollTo(leadingItemID, anchor: .center)
                             }
                         }
                         .offset(y: cardCenterY - DesignTokens.Grid.leadingScrollTabRadius)
