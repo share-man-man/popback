@@ -302,4 +302,88 @@ final class HistoryPerformanceOptimizationsTests: XCTestCase {
         let summary = ClipMetadata.imageFooterSummary(for: savedItem)
         XCTAssertTrue(summary.contains("PNG · 64 × 32 ·"), "Unexpected footer summary: \(summary)")
     }
+
+    // MARK: - Asynchronous Background Search & Debounce State
+
+    func testBackgroundAsyncSearchExecutesOffMainThreadAndResolvesPersistentIDs() async throws {
+        /// Temporary directory holding the SQLite store accessed concurrently by a background `ModelContext`.
+        let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent("PopbackAsyncSearch.\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        /// Shared SQLite container.
+        let container = try makeDiskContainer(in: tempDir)
+        let mainContext = container.mainContext
+        let baseDate = Date()
+
+        for index in 0..<120 {
+            /// Clip text embedding target keyword on multiples of 7.
+            let body = index.isMultiple(of: 7) ? "AsyncTarget item \(index)" : "Noise item \(index)"
+            let clip = ClipboardItem(
+                contentType: .plainText,
+                rawData: Data(body.utf8),
+                textContent: body,
+                sourceAppName: "Notes",
+                sourceAppBundleId: "com.apple.Notes",
+                contentHash: "async-\(index)"
+            )
+            clip.copiedAt = baseDate.addingTimeInterval(-TimeInterval(index))
+            mainContext.insert(clip)
+        }
+        try mainContext.save()
+
+        /// Search state configured with a search query and source filter.
+        let state = SearchState()
+        state.sourceApp = .bundle("com.apple.Notes")
+        state.debouncedSearchText = "asynctarget"
+
+        /// Immutable query snapshot sent to the detached background context.
+        let snapshot = state.makeQuerySnapshot(limit: 50)
+        /// Matching persistent IDs fetched on a background thread.
+        let backgroundIDs = try await SearchState.fetchMatchingIDsInBackground(
+            snapshot: snapshot,
+            container: container
+        )
+        /// Resolved items on `mainContext`.
+        let resolvedItems = backgroundIDs.compactMap { mainContext.model(for: $0) as? ClipboardItem }
+        /// Synchronous reference query for exact order & membership comparison.
+        let expectedItems = try state.fetchFilteredItems(in: mainContext, limit: 50)
+
+        XCTAssertFalse(resolvedItems.isEmpty)
+        XCTAssertEqual(resolvedItems.map(\.id), expectedItems.map(\.id))
+    }
+
+    func testTypingDebounceMaintainsContinuousSearchingIndicatorAndClearsInstantly() async throws {
+        /// Search state under rapid simulated typing.
+        let state = SearchState()
+        XCTAssertFalse(state.isSearching)
+
+        // Rapid keystrokes keep `debouncedSearchText` untouched while immediately showing `isSearching`.
+        state.updateSearch("s")
+        XCTAssertTrue(state.isSearching)
+        XCTAssertTrue(state.isDebouncing)
+        XCTAssertEqual(state.debouncedSearchText, "")
+
+        state.updateSearch("sw")
+        state.updateSearch("swi")
+        XCTAssertEqual(state.debouncedSearchText, "")
+        XCTAssertFalse(state.hasCommittedCriteria)
+
+        // Wait past the 220ms debounce window: `debouncedSearchText` commits and hands off seamlessly to `isExecutingQuery`.
+        try await Task.sleep(for: .milliseconds(270))
+        XCTAssertEqual(state.debouncedSearchText, "swi")
+        XCTAssertFalse(state.isDebouncing)
+        XCTAssertTrue(state.isExecutingQuery)
+        XCTAssertTrue(state.isSearching, "Indicator must stay active without flickering off before async query completes")
+
+        state.finishQueryExecution()
+        XCTAssertFalse(state.isSearching)
+
+        // Clearing the input resets immediately without waiting for another 220ms debounce cycle.
+        state.updateSearch("swif")
+        XCTAssertTrue(state.isSearching)
+        state.updateSearch("")
+        XCTAssertFalse(state.isSearching)
+        XCTAssertEqual(state.debouncedSearchText, "")
+    }
 }

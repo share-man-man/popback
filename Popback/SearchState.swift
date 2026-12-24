@@ -1,3 +1,4 @@
+// Manages search text debouncing, filter state, and background SwiftData query execution.
 import SwiftData
 import SwiftUI
 
@@ -10,6 +11,27 @@ final class SearchState {
     nonisolated static let fetchBatchIncrement = 200
     /// Distance from the end of the loaded batch at which the next page is prefetched seamlessly.
     nonisolated static let paginationPrefetchThreshold = 24
+    /// Typing debounce interval balancing responsive results with uninterrupted IME composition and keystrokes.
+    nonisolated static let searchDebounceDelay: Duration = .milliseconds(220)
+
+    /// Thread-safe value snapshot of active search and filter parameters executed on a background `ModelContext`.
+    struct QuerySnapshot: Sendable, Equatable {
+        /// Debounced search string.
+        let query: String
+        /// Optional lower `copiedAt` bound derived from `DateFilter`.
+        let startDate: Date?
+        /// Optional source-app attribution filter.
+        let sourceApp: SourceApp?
+        /// Selected content types (empty includes all types).
+        let selectedContentTypes: Set<ContentType>
+        /// Maximum number of matching items to return.
+        let limit: Int
+
+        /// Whether any filter or search string is narrowing the query.
+        var hasCriteria: Bool {
+            !query.isEmpty || startDate != nil || sourceApp != nil || !selectedContentTypes.isEmpty
+        }
+    }
 
     var searchText: String = ""
     var debouncedSearchText: String = ""
@@ -18,6 +40,12 @@ final class SearchState {
     var sourceApp: SourceApp?
     var dateFilter: DateFilter = .all
     var selectedIndex: Int? = nil
+    /// `true` while waiting for the typing debounce window to settle.
+    private(set) var isDebouncing: Bool = false
+    /// `true` while an asynchronous background SwiftData search query is in flight.
+    private(set) var isExecutingQuery: Bool = false
+    /// `true` throughout typing debounce and background query execution so the search field shows a live indicator.
+    var isSearching: Bool { isDebouncing || isExecutingQuery }
     /// Suppresses smooth scroll animation when snapping selection back to index `0` before the panel appears.
     var pendingInstantScrollReset: Bool = false
     /// Skips the selection observer's duplicate `scrollTo` when the edge button is already animating to the start anchor.
@@ -26,13 +54,13 @@ final class SearchState {
     private var debounceTask: Task<Void, Never>?
 
     /// Bundle identifiers survive renames. Imported clips can have only a name or no attribution.
-    enum SourceApp: Hashable {
+    enum SourceApp: Hashable, Sendable {
         case bundle(String)
         case name(String)
         case unknown
 
         /// - Parameter item: A stored clip with its original source metadata.
-        init(_ item: ClipboardItem) {
+        nonisolated init(_ item: ClipboardItem) {
             if let id = item.sourceAppBundleId, !id.isEmpty {
                 self = .bundle(id)
             } else if let name = item.sourceAppName, !name.isEmpty {
@@ -91,8 +119,15 @@ final class SearchState {
         }
     }
 
+    /// Whether the user has typed into the search field (including un-debounced draft characters) or set any filter.
     var isActive: Bool {
         !searchText.isEmpty || hasFilters
+    }
+
+    /// Whether committed (debounced) search criteria or filters are currently narrowing `CardGridView`.
+    /// Observed by `CardGridView` instead of `isActive` so typing keystrokes do not re-render the card grid pre-debounce.
+    var hasCommittedCriteria: Bool {
+        !debouncedSearchText.isEmpty || hasFilters
     }
 
     /// Whether a type, source or date filter is narrowing the list.
@@ -100,27 +135,63 @@ final class SearchState {
         !selectedContentTypes.isEmpty || sourceApp != nil || dateFilter != .all
     }
 
+    /// Updates the live search text with debouncing, keeping `isSearching` active until background results land.
+    /// - Parameter text: Raw string from the search `TextField`.
     func updateSearch(_ text: String) {
         // The field writes its text back when it loses focus. Same text, same
         // results: keep the selection (Tab out of the field relies on it).
         guard text != searchText else { return }
         searchText = text
-        selectedIndex = nil
         debounceTask?.cancel()
-        debounceTask = Task { @MainActor in
-            try? await Task.sleep(for: .milliseconds(150))
-            guard !Task.isCancelled else { return }
-            debouncedSearchText = text
+
+        // Clearing the field restores the default shelf immediately without waiting for debounce.
+        if text.isEmpty {
+            isDebouncing = false
+            isExecutingQuery = false
+            if !debouncedSearchText.isEmpty {
+                selectedIndex = nil
+                debouncedSearchText = ""
+            }
+            return
+        }
+
+        // Typing back to the already-displayed query cancels the pending debounce cleanly.
+        if text == debouncedSearchText {
+            isDebouncing = false
+            return
+        }
+
+        isDebouncing = true
+        debounceTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: Self.searchDebounceDelay)
+            guard !Task.isCancelled, let self else { return }
+            // Arm `isExecutingQuery` before clearing `isDebouncing` so `isSearching` stays continuous without flicker.
+            self.isExecutingQuery = true
+            self.isDebouncing = false
+            self.selectedIndex = nil
+            self.debouncedSearchText = text
         }
     }
 
+    /// Marks the start of an asynchronous search/filter query.
+    func beginQueryExecution() {
+        isExecutingQuery = true
+    }
+
+    /// Marks the completion of an asynchronous search/filter query.
+    func finishQueryExecution() {
+        isExecutingQuery = false
+    }
+
     func reset() {
+        debounceTask?.cancel()
+        isDebouncing = false
+        isExecutingQuery = false
         searchText = ""
         debouncedSearchText = ""
         clearFilters()
         pendingInstantScrollReset = false
         pendingExternalLeadingScroll = false
-        debounceTask?.cancel()
     }
 
     /// Snaps keyboard selection back to the first card while suppressing animated scrolling on presentation.
@@ -161,10 +232,12 @@ final class SearchState {
     }
 
     func clearSearch() {
+        debounceTask?.cancel()
+        isDebouncing = false
+        isExecutingQuery = false
         searchText = ""
         debouncedSearchText = ""
         selectedIndex = nil
-        debounceTask?.cancel()
     }
 
     /// Drops all filters, keeping the search text.
@@ -184,64 +257,115 @@ final class SearchState {
         selectedIndex = nil
     }
 
-    func filteredItems(from items: [ClipboardItem]) -> [ClipboardItem] {
-        let startDate = dateFilter.startDate
-        let contentTypes = selectedContentTypes
-        let query = debouncedSearchText
+    /// Captures an immutable `Sendable` snapshot of the current committed search and filter parameters.
+    /// - Parameter limit: Maximum number of matching items to fetch.
+    /// - Returns: Thread-safe `QuerySnapshot`.
+    func makeQuerySnapshot(limit: Int) -> QuerySnapshot {
+        QuerySnapshot(
+            query: debouncedSearchText,
+            startDate: dateFilter.startDate,
+            sourceApp: sourceApp,
+            selectedContentTypes: selectedContentTypes,
+            limit: limit
+        )
+    }
 
-        guard hasFilters || !query.isEmpty else {
+    func filteredItems(from items: [ClipboardItem]) -> [ClipboardItem] {
+        /// Snapshot reflecting current committed filters.
+        let snapshot = makeQuerySnapshot(limit: items.count)
+        guard snapshot.hasCriteria else {
             return items
         }
 
         return items.filter { item in
-            matchesActiveCriteria(item, startDate: startDate, query: query)
+            Self.matchesCriteria(item, snapshot: snapshot)
         }
     }
 
-    /// Queries SwiftData directly with pushed-down predicates and a bounded page size so thousands of
-    /// historical clips do not have to be materialized in memory at once.
+    /// Synchronously queries SwiftData on the caller's `ModelContext` (used for instant first-frame loads and tests).
     /// - Parameters:
     ///   - context: SwiftData context containing `ClipboardItem` records.
     ///   - limit: Maximum number of matching newest-first items to return.
     /// - Returns: Newest-first matching `ClipboardItem` array capped at `limit`.
     func fetchFilteredItems(in context: ModelContext, limit: Int) throws -> [ClipboardItem] {
-        guard limit > 0 else { return [] }
+        try Self.executeQuery(makeQuerySnapshot(limit: limit), in: context)
+    }
 
-        ///Newest-first sort order shared across all history fetches.
+    /// Runs a search/filter snapshot asynchronously on an isolated background `ModelContext` so full-text SQLite
+    /// scans never block keystrokes or IME input on `@MainActor`.
+    /// - Parameters:
+    ///   - snapshot: Immutable query specification to execute.
+    ///   - container: Shared `ModelContainer` spawning the background read context.
+    /// - Returns: Ordered `PersistentIdentifier` list of matching records capped at `snapshot.limit`.
+    nonisolated static func fetchMatchingIDsInBackground(
+        snapshot: QuerySnapshot,
+        container: ModelContainer
+    ) async throws -> [PersistentIdentifier] {
+        try await Task.detached(priority: .userInitiated) {
+            try Task.checkCancellation()
+            /// Dedicated read-only background context isolated from `@MainActor` UI rendering.
+            let backgroundContext = ModelContext(container)
+            backgroundContext.autosaveEnabled = false
+            /// Matching items fetched off the main thread.
+            let matches = try executeQuery(snapshot, in: backgroundContext, checkCancellation: true)
+            try Task.checkCancellation()
+            return matches.map(\.persistentModelID)
+        }.value
+    }
+
+    /// Executes `snapshot` against `context` using pushed-down SQLite predicates and cursor pagination.
+    /// - Parameters:
+    ///   - snapshot: Immutable query specification.
+    ///   - context: Target `ModelContext` (main or background).
+    ///   - checkCancellation: Checks `Task.checkCancellation()` between cursor pages when running asynchronously.
+    /// - Returns: Newest-first matching `ClipboardItem` array capped at `snapshot.limit`.
+    nonisolated static func executeQuery(
+        _ snapshot: QuerySnapshot,
+        in context: ModelContext,
+        checkCancellation: Bool = false
+    ) throws -> [ClipboardItem] {
+        guard snapshot.limit > 0 else { return [] }
+
+        /// Newest-first sort order shared across all history fetches.
         let sortOrder = [SortDescriptor(\ClipboardItem.copiedAt, order: .reverse)]
 
         // Fast path (~95% of panel opens): no search or filter active -> pure `ORDER BY copiedAt DESC LIMIT N`.
-        if !hasFilters && debouncedSearchText.isEmpty {
+        if !snapshot.hasCriteria {
             var descriptor = FetchDescriptor<ClipboardItem>(sortBy: sortOrder)
-            descriptor.fetchLimit = limit
+            descriptor.fetchLimit = snapshot.limit
             return try context.fetch(descriptor)
         }
 
         /// Lower timestamp bound; `.distantPast` acts as an unconditional lower bound when `.all` is active.
-        let lowerBound = dateFilter.startDate ?? .distantPast
-        /// Active search query after debounce.
-        let query = debouncedSearchText
+        let lowerBound = snapshot.startDate ?? .distantPast
         /// Whether post-fetch refinement is needed for multi-type sets or legacy/unbundled source matching.
-        let needsPostFilter = !selectedContentTypes.isEmpty || isNonBundleSourceFilter
+        let needsPostFilter = !snapshot.selectedContentTypes.isEmpty || isNonBundleSource(snapshot.sourceApp)
 
         /// Pushed-down SQLite predicate handling date, text search, and bundle ID filtering in native C/SQLite.
-        let predicate = buildPushedDownPredicate(lowerBound: lowerBound, query: query)
+        let predicate = buildPushedDownPredicate(
+            lowerBound: lowerBound,
+            query: snapshot.query,
+            sourceApp: snapshot.sourceApp
+        )
 
         if !needsPostFilter {
             var descriptor = FetchDescriptor<ClipboardItem>(predicate: predicate, sortBy: sortOrder)
-            descriptor.fetchLimit = limit
+            descriptor.fetchLimit = snapshot.limit
             return try context.fetch(descriptor)
         }
 
         // Cursor-paged scan when secondary filters (content-type set or unbundled source) are combined,
         // stopping as soon as `limit` matching clips are collected without loading the entire table.
         /// Page size per SQLite cursor step during composite filtering.
-        let chunkSize = max(limit * 2, Self.initialFetchBatchSize)
+        let chunkSize = max(snapshot.limit * 2, Self.initialFetchBatchSize)
         var offset = 0
         var collected: [ClipboardItem] = []
-        collected.reserveCapacity(min(limit, Self.initialFetchBatchSize))
+        collected.reserveCapacity(min(snapshot.limit, Self.initialFetchBatchSize))
 
-        while collected.count < limit {
+        while collected.count < snapshot.limit {
+            if checkCancellation {
+                try Task.checkCancellation()
+            }
             var descriptor = FetchDescriptor<ClipboardItem>(predicate: predicate, sortBy: sortOrder)
             descriptor.fetchOffset = offset
             descriptor.fetchLimit = chunkSize
@@ -249,9 +373,9 @@ final class SearchState {
             let batch = try context.fetch(descriptor)
             if batch.isEmpty { break }
 
-            for item in batch where matchesActiveCriteria(item, startDate: dateFilter.startDate, query: query) {
+            for item in batch where matchesCriteria(item, snapshot: snapshot) {
                 collected.append(item)
-                if collected.count == limit { break }
+                if collected.count == snapshot.limit { break }
             }
 
             if batch.count < chunkSize { break }
@@ -262,7 +386,8 @@ final class SearchState {
     }
 
     /// Whether `sourceApp` requires checking empty/nil bundle fallback rules after the SQLite predicate.
-    private var isNonBundleSourceFilter: Bool {
+    /// - Parameter sourceApp: Optional source filter value.
+    private nonisolated static func isNonBundleSource(_ sourceApp: SourceApp?) -> Bool {
         switch sourceApp {
         case .name, .unknown:
             return true
@@ -275,8 +400,13 @@ final class SearchState {
     /// - Parameters:
     ///   - lowerBound: Minimum `copiedAt` date.
     ///   - query: Debounced search query string.
+    ///   - sourceApp: Optional source attribution filter.
     /// - Returns: SQLite-translatable `Predicate<ClipboardItem>`.
-    private func buildPushedDownPredicate(lowerBound: Date, query: String) -> Predicate<ClipboardItem> {
+    private nonisolated static func buildPushedDownPredicate(
+        lowerBound: Date,
+        query: String,
+        sourceApp: SourceApp?
+    ) -> Predicate<ClipboardItem> {
         if case .bundle(let bundleID) = sourceApp {
             if query.isEmpty {
                 return #Predicate<ClipboardItem> { item in
@@ -306,24 +436,24 @@ final class SearchState {
         }
     }
 
-    /// Evaluates all active filter criteria against a candidate `ClipboardItem`.
+    /// Evaluates all active filter criteria in `snapshot` against a candidate `ClipboardItem`.
     /// - Parameters:
     ///   - item: Candidate clipboard item.
-    ///   - startDate: Optional lower date bound from `dateFilter`.
-    ///   - query: Active debounced search text.
+    ///   - snapshot: Immutable query specification.
     /// - Returns: `true` if `item` satisfies every active filter.
-    private func matchesActiveCriteria(_ item: ClipboardItem, startDate: Date?, query: String) -> Bool {
-        if let sourceApp, SourceApp(item) != sourceApp {
+    private nonisolated static func matchesCriteria(_ item: ClipboardItem, snapshot: QuerySnapshot) -> Bool {
+        if let sourceApp = snapshot.sourceApp, SourceApp(item) != sourceApp {
             return false
         }
-        if let startDate, item.copiedAt < startDate {
+        if let startDate = snapshot.startDate, item.copiedAt < startDate {
             return false
         }
-        if !selectedContentTypes.isEmpty, !selectedContentTypes.contains(item.contentType) {
+        if !snapshot.selectedContentTypes.isEmpty,
+           !snapshot.selectedContentTypes.contains(ContentType(rawValue: item.contentTypeRaw) ?? .unknown) {
             return false
         }
-        if !query.isEmpty {
-            return item.matchesSearchQuery(query)
+        if !snapshot.query.isEmpty {
+            return item.matchesSearchQuery(snapshot.query)
         }
         return true
     }
@@ -352,7 +482,7 @@ final class SearchState {
 }
 
 private extension ClipboardItem {
-    func matchesSearchQuery(_ query: String) -> Bool {
+    nonisolated func matchesSearchQuery(_ query: String) -> Bool {
         // Source app names are left out: the card doesn't show the app name,
         // so a clip matching only through it (a clip from "Aside" for "a")
         // looked like a wrong result.

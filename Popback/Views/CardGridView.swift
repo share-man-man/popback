@@ -32,6 +32,10 @@ struct CardGridView: View {
     @State private var hasMorePages: Bool = false
     /// Last `historyScrollResetGeneration` applied to this grid, detecting new-copy leading resets on presentation.
     @State private var appliedScrollResetGeneration: Int = 0
+    /// Active background search task cancelled automatically when a newer query supersedes it.
+    @State private var activeQueryTask: Task<Void, Never>?
+    /// Monotonically increasing token ensuring stale background search completions are discarded.
+    @State private var queryRequestToken: Int = 0
 
     /// Active rows whose backing SwiftData models are still attached, guarding against deleted frames before reload.
     private var liveRows: [IndexedHistoryRow] {
@@ -45,9 +49,9 @@ struct CardGridView: View {
         Group {
             if visibleRows.isEmpty {
                 PanelEmptyState(
-                    title: appState.searchState.isActive ? "No Results" : "Copy anything",
-                    systemImage: appState.searchState.isActive ? "magnifyingglass" : "clipboard",
-                    message: appState.searchState.isActive
+                    title: appState.searchState.hasCommittedCriteria ? "No Results" : "Copy anything",
+                    systemImage: appState.searchState.hasCommittedCriteria ? "magnifyingglass" : "clipboard",
+                    message: appState.searchState.hasCommittedCriteria
                         ? "Try a different search or filter"
                         : "Your clipboard history will appear here"
                 )
@@ -88,7 +92,11 @@ struct CardGridView: View {
         }
         .onChange(of: appState.selectedTab) { _, newTab in
             if newTab == .history {
-                reloadItems(resetPagination: false)
+                if appState.searchState.hasCommittedCriteria {
+                    reloadItemsAsync(resetPagination: false)
+                } else {
+                    reloadItems(resetPagination: false)
+                }
             }
         }
         .onChange(of: appState.panelPresentationID) { _, _ in
@@ -98,33 +106,43 @@ struct CardGridView: View {
                 appliedScrollResetGeneration = appState.historyScrollResetGeneration
                 // Always refresh the first page of History even if currently on a Pinboard tab so
                 // switching back to History later lands cleanly on the newest card.
-                reloadItems(resetPagination: true)
+                if appState.searchState.hasCommittedCriteria {
+                    reloadItemsAsync(resetPagination: true)
+                } else {
+                    reloadItems(resetPagination: true)
+                }
                 if appState.selectedTab == .history {
                     appState.searchState.snapSelectionToLeading(itemCount: rows.count)
                 }
             } else if appState.selectedTab == .history {
                 // No copies arrived while closed: keep the user's loaded pagination depth and scroll offset intact.
-                reloadItems(resetPagination: false)
+                if appState.searchState.hasCommittedCriteria {
+                    reloadItemsAsync(resetPagination: false)
+                } else {
+                    reloadItems(resetPagination: false)
+                }
             }
         }
         .onChange(of: appState.searchState.debouncedSearchText) { _, _ in
             if appState.selectedTab == .history {
-                reloadItems(resetPagination: true)
+                reloadItemsAsync(resetPagination: true)
+            } else {
+                appState.searchState.finishQueryExecution()
             }
         }
         .onChange(of: appState.searchState.selectedContentTypes) { _, _ in
             if appState.selectedTab == .history {
-                reloadItems(resetPagination: true)
+                reloadItemsAsync(resetPagination: true)
             }
         }
         .onChange(of: appState.searchState.dateFilter) { _, _ in
             if appState.selectedTab == .history {
-                reloadItems(resetPagination: true)
+                reloadItemsAsync(resetPagination: true)
             }
         }
         .onChange(of: appState.searchState.sourceApp) { _, _ in
             if appState.selectedTab == .history {
-                reloadItems(resetPagination: true)
+                reloadItemsAsync(resetPagination: true)
             }
         }
         .onChange(of: appState.historyRevision) { _, _ in
@@ -142,9 +160,14 @@ struct CardGridView: View {
         }
     }
 
-    /// Executes a bounded SwiftData fetch with pushed-down filters and updates navigation state.
+    /// Executes a synchronous bounded fetch for instant panel presentation when no text scan is needed.
     /// - Parameter resetPagination: Resets `fetchLimit` back to `initialFetchBatchSize` when `true`.
     private func reloadItems(resetPagination: Bool) {
+        activeQueryTask?.cancel()
+        activeQueryTask = nil
+        queryRequestToken &+= 1
+        appState.searchState.finishQueryExecution()
+
         if resetPagination {
             fetchLimit = SearchState.initialFetchBatchSize
             lastExpandedFromCount = 0
@@ -163,6 +186,60 @@ struct CardGridView: View {
         applyLoadedItems(pageItems)
     }
 
+    /// Runs search and filter queries asynchronously on a background `ModelContext` so typing stays 60/120fps smooth.
+    /// - Parameter resetPagination: Resets `fetchLimit` back to `initialFetchBatchSize` when `true`.
+    private func reloadItemsAsync(resetPagination: Bool) {
+        if resetPagination {
+            fetchLimit = SearchState.initialFetchBatchSize
+            lastExpandedFromCount = 0
+        }
+
+        // Clearing all criteria takes the instant `LIMIT 200` fast path with zero spinner delay.
+        if !appState.searchState.hasCommittedCriteria {
+            reloadItems(resetPagination: false)
+            return
+        }
+
+        guard let container = appState.modelContainer else {
+            reloadItems(resetPagination: false)
+            return
+        }
+
+        activeQueryTask?.cancel()
+        queryRequestToken &+= 1
+        /// Token identifying this specific background query generation.
+        let currentToken = queryRequestToken
+        /// Active page limit requested for this search pass.
+        let activeLimit = fetchLimit
+        /// Immutable thread-safe query specification (`activeLimit + 1` probes whether more pages exist).
+        let snapshot = appState.searchState.makeQuerySnapshot(limit: activeLimit + 1)
+
+        // Ensure pending main-context edits (such as a recent title rename or text edit) are visible to background readers.
+        if modelContext.hasChanges {
+            try? modelContext.save()
+        }
+
+        appState.searchState.beginQueryExecution()
+        activeQueryTask = Task { @MainActor in
+            /// Ordered persistent IDs returned from the off-main-thread SQLite scan.
+            let matchedIDs = try? await SearchState.fetchMatchingIDsInBackground(
+                snapshot: snapshot,
+                container: container
+            )
+            guard !Task.isCancelled, currentToken == queryRequestToken else { return }
+            defer { appState.searchState.finishQueryExecution() }
+
+            guard let matchedIDs else { return }
+            hasMorePages = matchedIDs.count > activeLimit
+            /// Resolve only the visible page slice back onto `mainContext` (at most `activeLimit` lightweight lookups).
+            let pageItems = matchedIDs
+                .prefix(activeLimit)
+                .compactMap { modelContext.model(for: $0) as? ClipboardItem }
+                .filter { !$0.isDeleted && $0.modelContext != nil }
+            applyLoadedItems(pageItems)
+        }
+    }
+
     /// Expands `fetchLimit` once per page boundary when scrolling or keyboard navigation nears the loaded tail.
     /// - Parameter approachingIndex: Zero-based index of the card currently appearing or selected.
     private func loadNextPageIfNeeded(approachingIndex: Int) {
@@ -176,7 +253,11 @@ struct CardGridView: View {
         lastExpandedFromCount = currentCount
         fetchLimit += SearchState.fetchBatchIncrement
         Task { @MainActor in
-            reloadItems(resetPagination: false)
+            if appState.searchState.hasCommittedCriteria {
+                reloadItemsAsync(resetPagination: false)
+            } else {
+                reloadItems(resetPagination: false)
+            }
         }
     }
 

@@ -317,10 +317,30 @@ struct NavigationBarView: View {
     // MARK: - Search Field
 
     private var searchField: some View {
-        HStack(spacing: 7) {
-            Image(systemName: "magnifyingglass")
-                .font(.system(size: 12, weight: .medium))
-                .foregroundStyle(.tertiary)
+        /// Whether a search debounce or background SQLite scan is currently active.
+        let isSearching = appState.searchState.isSearching
+
+        return HStack(spacing: 7) {
+            // Fixed square icon slot prevents text shifting when swapping the magnifier for the loading indicator.
+            ZStack {
+                if isSearching {
+                    ProgressView()
+                        .controlSize(.small)
+                        .scaleEffect(0.72)
+                        .transition(.opacity)
+                } else {
+                    Image(systemName: "magnifyingglass")
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(
+                            isSearchFocused
+                                ? AnyShapeStyle(DesignTokens.Brand.accent(for: colorScheme))
+                                : AnyShapeStyle(.tertiary)
+                        )
+                        .transition(.opacity)
+                }
+            }
+            .frame(width: DesignTokens.Nav.leadingSlotSize, height: DesignTokens.Nav.leadingSlotSize)
+            .animation(.easeOut(duration: 0.12), value: isSearching)
 
             TextField("Search clipboard...", text: searchTextBinding)
                 .textFieldStyle(.plain)
@@ -343,15 +363,23 @@ struct NavigationBarView: View {
             // the field rather than in the options menu at the far right.
             FilterMenuButton()
         }
-        .padding(.leading, 10)
+        .padding(.leading, 9)
         .padding(.trailing, 4)
         .frame(width: DesignTokens.Nav.searchWidth, height: DesignTokens.Nav.tabHeight)
         .background(DesignTokens.Nav.searchBackground(for: colorScheme))
         .clipShape(RoundedRectangle(cornerRadius: DesignTokens.Nav.tabCornerRadius, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: DesignTokens.Nav.tabCornerRadius, style: .continuous)
-                .strokeBorder(Color.white.opacity(colorScheme == .dark ? 0.08 : 0.07), lineWidth: 0.75)
+                .strokeBorder(
+                    isSearching
+                        ? DesignTokens.Brand.accent(for: colorScheme).opacity(colorScheme == .dark ? 0.42 : 0.34)
+                        : (isSearchFocused
+                            ? Color.primary.opacity(colorScheme == .dark ? 0.18 : 0.14)
+                            : Color.white.opacity(colorScheme == .dark ? 0.08 : 0.07)),
+                    lineWidth: 0.75
+                )
         )
+        .animation(.easeOut(duration: 0.14), value: isSearching)
     }
 
     // MARK: - Tab Component
