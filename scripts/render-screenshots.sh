@@ -22,6 +22,7 @@ xcodebuild \
 
 cp "$OUT_DIR/history.png" "$ROOT/docs/images/history.png"
 cp "$OUT_DIR/clip-queue.png" "$ROOT/docs/images/clip-queue.png"
+cp "$OUT_DIR/quick-look.png" "$ROOT/docs/images/quick-look.png"
 cp "$OUT_DIR/history.png" "$ROOT/Popback/Resources/Assets.xcassets/OnboardingHistoryPreview.imageset/history.png"
 cp "$OUT_DIR/clip-queue.png" "$ROOT/Popback/Resources/Assets.xcassets/OnboardingClipQueuePreview.imageset/clip-queue.png"
 cp "$OUT_DIR/quick-look.png" "$ROOT/Popback/Resources/Assets.xcassets/OnboardingQuickLookPreview.imageset/quick-look.png"
