@@ -19,6 +19,68 @@ enum DebugDemoSeeder {
         nonisolated static let resetDemo = "--reset-demo"
         /// Renders README and onboarding screenshots from demo data into the following directory argument.
         nonisolated static let renderScreenshots = "--render-screenshots"
+        /// Renders an animated MP4 + GIF product walkthrough video into the following directory argument.
+        nonisolated static let renderDemoVideo = "--render-demo-video"
+        /// Selects the demo video locale (`en` or `zh-CN`).
+        nonisolated static let demoLocale = "--demo-locale"
+        /// Hides bottom scene caption pills in the rendered demo video.
+        nonisolated static let noDemoCaptions = "--no-captions"
+    }
+
+    /// Parsed CLI configuration for headless demo video rendering.
+    struct DemoVideoOptions: Equatable, Sendable {
+        /// Destination folder for `popback-demo.mp4` and `popback-demo.gif`.
+        let outputDirectory: URL
+        /// Language identifier (`"en"` or `"zh-Hans"`).
+        let localeIdentifier: String
+        /// Whether bottom scene caption pills are overlaid.
+        let showsCaptions: Bool
+    }
+
+    /// Deterministic easing and interpolation functions driving headless demo video animations.
+    enum VideoTimelineMath {
+        /// Clamps and normalizes `time` within `[start, end]` into `0...1`.
+        /// - Parameters:
+        ///   - time: Current timeline timestamp in seconds.
+        ///   - start: Segment start time.
+        ///   - end: Segment end time.
+        /// - Returns: Normalized progress in `0...1`.
+        nonisolated static func normalizedProgress(at time: Double, from start: Double, to end: Double) -> Double {
+            guard end > start else { return time >= end ? 1 : 0 }
+            return min(max((time - start) / (end - start), 0), 1)
+        }
+
+        /// Cubic ease-out curve (`1 - (1 - t)^3`) for crisp decelerations.
+        /// - Parameter t: Normalized progress in `0...1`.
+        nonisolated static func easeOutCubic(_ t: Double) -> Double {
+            /// Input clamped to the unit interval.
+            let clamped = min(max(t, 0), 1)
+            /// Remaining distance to `1`.
+            let inv = 1 - clamped
+            return 1 - inv * inv * inv
+        }
+
+        /// Quartic ease-in-out curve for smooth camera zoom/pan and scroll motion.
+        /// - Parameter t: Normalized progress in `0...1`.
+        nonisolated static func easeInOutQuart(_ t: Double) -> Double {
+            /// Input clamped to the unit interval.
+            let clamped = min(max(t, 0), 1)
+            if clamped < 0.5 {
+                return 8 * clamped * clamped * clamped * clamped
+            }
+            /// Mirrored second-half factor.
+            let inv = -2 * clamped + 2
+            return 1 - (inv * inv * inv * inv) / 2
+        }
+
+        /// Critically-damped spring approximation with subtle overshoot for panel slide-in and popovers.
+        /// - Parameter t: Normalized progress in `0...1`.
+        nonisolated static func springPop(_ t: Double) -> Double {
+            /// Input clamped to the unit interval.
+            let clamped = min(max(t, 0), 1)
+            guard clamped > 0, clamped < 1 else { return clamped }
+            return 1 - exp(-6.2 * clamped) * cos(3.8 * clamped)
+        }
     }
 
     /// Startup seeding behavior derived from process launch arguments.
@@ -239,6 +301,46 @@ enum DebugDemoSeeder {
         let rawPath = arguments[flagIndex + 1]
         guard !rawPath.isEmpty else { return nil }
         return URL(fileURLWithPath: rawPath, isDirectory: true)
+    }
+
+    /// Extracts headless demo video rendering options when `--render-demo-video <dir>` is passed at launch.
+    /// - Parameter arguments: Command-line arguments list; defaults to `ProcessInfo.processInfo.arguments`.
+    /// - Returns: Parsed `DemoVideoOptions` if requested, otherwise `nil`.
+    nonisolated static func demoVideoOptions(
+        arguments: [String] = ProcessInfo.processInfo.arguments
+    ) -> DemoVideoOptions? {
+        guard let flagIndex = arguments.firstIndex(of: LaunchArgument.renderDemoVideo),
+              arguments.indices.contains(flagIndex + 1) else {
+            return nil
+        }
+        /// Raw output directory path immediately following `--render-demo-video`.
+        let rawPath = arguments[flagIndex + 1]
+        guard !rawPath.isEmpty, !rawPath.hasPrefix("--") else { return nil }
+
+        /// Normalized locale identifier (`"en"` by default, `"zh-Hans"` for Chinese variants).
+        var resolvedLocale = "en"
+        if let localeFlagIndex = arguments.firstIndex(of: LaunchArgument.demoLocale),
+           arguments.indices.contains(localeFlagIndex + 1) {
+            /// Raw locale token supplied on the command line.
+            let rawLocale = arguments[localeFlagIndex + 1].lowercased()
+            if rawLocale.hasPrefix("zh") {
+                resolvedLocale = "zh-Hans"
+            }
+        } else if let inlineArg = arguments.first(where: { $0.hasPrefix("\(LaunchArgument.demoLocale)=") }) {
+            /// Value portion of `--demo-locale=<value>`.
+            let rawLocale = String(inlineArg.dropFirst(LaunchArgument.demoLocale.count + 1)).lowercased()
+            if rawLocale.hasPrefix("zh") {
+                resolvedLocale = "zh-Hans"
+            }
+        }
+
+        /// Caption visibility flag (`true` unless `--no-captions` is passed).
+        let showsCaptions = !arguments.contains(LaunchArgument.noDemoCaptions)
+        return DemoVideoOptions(
+            outputDirectory: URL(fileURLWithPath: rawPath, isDirectory: true),
+            localeIdentifier: resolvedLocale,
+            showsCaptions: showsCaptions
+        )
     }
 
     // MARK: - Seeding & Cleanup

@@ -120,6 +120,11 @@ final class ClipQueue {
             list.append(item.detachedCopy())
         }
     }
+
+    /// Advances the preview queue by marking the next pending item as pasted without touching the system pasteboard.
+    func consumePreviewNext() {
+        _ = list.consumeNext()
+    }
     #endif
 
     // MARK: - Clipboard

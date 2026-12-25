@@ -17,6 +17,12 @@ struct PopbackApp: App {
     #if DEBUG
     /// Non-nil when invoked solely to render README and onboarding screenshots from demo data.
     private static let screenshotOutputDirectory = DebugDemoSeeder.screenshotOutputDirectory()
+    /// Non-nil when invoked headlessly to render the MP4 + GIF product demo walkthrough.
+    private static let demoVideoOptions = DebugDemoSeeder.demoVideoOptions()
+    /// Whether the process is running a headless media render job and must skip live pasteboard monitoring.
+    private static var isHeadlessRenderMode: Bool {
+        screenshotOutputDirectory != nil || demoVideoOptions != nil
+    }
     #endif
 
     private static let sharedModelContainer: ModelContainer = {
@@ -28,7 +34,7 @@ struct PopbackApp: App {
         ])
 
         #if DEBUG
-        if screenshotOutputDirectory != nil {
+        if isHeadlessRenderMode {
             do {
                 return try ModelContainer(
                     for: schema,
@@ -97,7 +103,7 @@ struct PopbackApp: App {
 
     init() {
         #if DEBUG
-        if Self.screenshotOutputDirectory != nil {
+        if Self.isHeadlessRenderMode {
             return
         }
         #endif
@@ -154,8 +160,21 @@ struct PopbackApp: App {
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
     #if DEBUG
-    /// Handles `--render-screenshots <dir>` headlessly without activating the app or touching disk stores.
+    /// Handles `--render-screenshots <dir>` and `--render-demo-video <dir>` headlessly without activating the app or touching disk stores.
     func applicationDidFinishLaunching(_ notification: Notification) {
+        if let videoOptions = DebugDemoSeeder.demoVideoOptions() {
+            NSApp.setActivationPolicy(.prohibited)
+            Task { @MainActor in
+                do {
+                    try await DebugDemoVideoRenderer.renderAll(options: videoOptions)
+                    exit(0)
+                } catch {
+                    fputs("Failed to render demo video: \(error.localizedDescription)\n", stderr)
+                    exit(1)
+                }
+            }
+            return
+        }
         guard let outputDirectory = DebugDemoSeeder.screenshotOutputDirectory() else { return }
         NSApp.setActivationPolicy(.prohibited)
         Task { @MainActor in

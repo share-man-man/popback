@@ -37,6 +37,65 @@ final class DebugDemoSeederTests: XCTestCase {
         )
     }
 
+    func testDemoVideoOptionsFlagParsingAndRendererCurves() {
+        XCTAssertNil(DebugDemoSeeder.demoVideoOptions(arguments: ["PopbackDev"]))
+        // Reject missing or flag-prefixed directory arguments.
+        XCTAssertNil(DebugDemoSeeder.demoVideoOptions(arguments: [
+            "PopbackDev",
+            DebugDemoSeeder.LaunchArgument.renderDemoVideo,
+        ]))
+        XCTAssertNil(DebugDemoSeeder.demoVideoOptions(arguments: [
+            "PopbackDev",
+            DebugDemoSeeder.LaunchArgument.renderDemoVideo,
+            DebugDemoSeeder.LaunchArgument.noDemoCaptions,
+        ]))
+
+        /// Default English options with captions enabled.
+        let defaultOptions = DebugDemoSeeder.demoVideoOptions(arguments: [
+            "PopbackDev",
+            DebugDemoSeeder.LaunchArgument.renderDemoVideo,
+            "/tmp/popback-video",
+        ])
+        XCTAssertEqual(defaultOptions?.outputDirectory.path, "/tmp/popback-video")
+        XCTAssertEqual(defaultOptions?.localeIdentifier, "en")
+        XCTAssertEqual(defaultOptions?.showsCaptions, true)
+
+        /// Separate `--demo-locale zh-CN` and `--no-captions` flags.
+        let chineseOptions = DebugDemoSeeder.demoVideoOptions(arguments: [
+            "PopbackDev",
+            DebugDemoSeeder.LaunchArgument.renderDemoVideo,
+            "/tmp/popback-video-zh",
+            DebugDemoSeeder.LaunchArgument.demoLocale,
+            "zh-CN",
+            DebugDemoSeeder.LaunchArgument.noDemoCaptions,
+        ])
+        XCTAssertEqual(chineseOptions?.outputDirectory.path, "/tmp/popback-video-zh")
+        XCTAssertEqual(chineseOptions?.localeIdentifier, "zh-Hans")
+        XCTAssertEqual(chineseOptions?.showsCaptions, false)
+
+        /// Inline `--demo-locale=zh-Hans` syntax.
+        let inlineChineseOptions = DebugDemoSeeder.demoVideoOptions(arguments: [
+            "PopbackDev",
+            DebugDemoSeeder.LaunchArgument.renderDemoVideo,
+            "/tmp/popback-video-inline",
+            "\(DebugDemoSeeder.LaunchArgument.demoLocale)=zh-Hans",
+        ])
+        XCTAssertEqual(inlineChineseOptions?.localeIdentifier, "zh-Hans")
+        XCTAssertEqual(inlineChineseOptions?.showsCaptions, true)
+
+        // Verify timeline easing curves stay bounded and hit exact endpoints.
+        XCTAssertEqual(DebugDemoSeeder.VideoTimelineMath.normalizedProgress(at: 1.0, from: 2.0, to: 4.0), 0.0, accuracy: 1e-9)
+        XCTAssertEqual(DebugDemoSeeder.VideoTimelineMath.normalizedProgress(at: 3.0, from: 2.0, to: 4.0), 0.5, accuracy: 1e-9)
+        XCTAssertEqual(DebugDemoSeeder.VideoTimelineMath.normalizedProgress(at: 5.0, from: 2.0, to: 4.0), 1.0, accuracy: 1e-9)
+        XCTAssertEqual(DebugDemoSeeder.VideoTimelineMath.easeOutCubic(0.0), 0.0, accuracy: 1e-9)
+        XCTAssertEqual(DebugDemoSeeder.VideoTimelineMath.easeOutCubic(1.0), 1.0, accuracy: 1e-9)
+        XCTAssertEqual(DebugDemoSeeder.VideoTimelineMath.easeInOutQuart(0.0), 0.0, accuracy: 1e-9)
+        XCTAssertEqual(DebugDemoSeeder.VideoTimelineMath.easeInOutQuart(0.5), 0.5, accuracy: 1e-9)
+        XCTAssertEqual(DebugDemoSeeder.VideoTimelineMath.easeInOutQuart(1.0), 1.0, accuracy: 1e-9)
+        XCTAssertEqual(DebugDemoSeeder.VideoTimelineMath.springPop(0.0), 0.0, accuracy: 1e-9)
+        XCTAssertEqual(DebugDemoSeeder.VideoTimelineMath.springPop(1.0), 1.0, accuracy: 1e-9)
+    }
+
     @MainActor
     func testSeedCoversAllSupportedContentTypesWithNeutralEnglishContentAndIsIdempotent() throws {
         /// Isolated in-memory container preventing any disk side effects.

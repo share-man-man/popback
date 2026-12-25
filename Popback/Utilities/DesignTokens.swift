@@ -485,8 +485,8 @@ enum DesignTokens {
         static let documentPaperBackground = Color(red: 0.985, green: 0.980, blue: 0.970)
         /// Subtle dark surface fallback used when Quick Look renders without a window backdrop.
         static let standaloneSurfaceBackground = Color(white: 0.145)
-        /// Preferred default size for compact color swatch previews.
-        static let colorPreferredSize = CGSize(width: 390, height: 370)
+        /// Preferred default size for compact color swatch previews (`46` toolbar + `294` body + `34` footer + dividers = `376` min).
+        static let colorPreferredSize = CGSize(width: 390, height: 380)
         /// Preferred default size for structured link previews.
         static let linkPreferredSize = CGSize(width: 520, height: 340)
         /// Preferred expanded height for links carrying multiple query parameters.
